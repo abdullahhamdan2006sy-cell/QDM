@@ -9,7 +9,7 @@ import javax.net.ssl.SSLException
  */
 object DownloadTelemetry {
 
-    const val STALL_TIMEOUT_MS = 15_000L
+    const val STALL_TIMEOUT_MS = 60_000L
 
     fun computeRealSpeed(bytesDelta: Long, elapsedMs: Long): Long {
         if (bytesDelta <= 0L || elapsedMs <= 0L) return 0L
@@ -23,6 +23,14 @@ object DownloadTelemetry {
 
     fun shouldTripStallTimeout(downloadedBytes: Long, elapsedSinceStartMs: Long, limitMs: Long = STALL_TIMEOUT_MS): Boolean {
         return downloadedBytes <= 0L && elapsedSinceStartMs >= limitMs
+    }
+
+    fun shouldTripChunkStallTimeout(
+        nowElapsedMs: Long,
+        lastDataTimestampMs: Long,
+        limitMs: Long = STALL_TIMEOUT_MS
+    ): Boolean {
+        return (nowElapsedMs - lastDataTimestampMs) >= limitMs
     }
 
     /**

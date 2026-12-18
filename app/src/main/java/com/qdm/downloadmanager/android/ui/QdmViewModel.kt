@@ -282,7 +282,18 @@ class QdmViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectTask(taskId: Long?) { _selectedTaskId.value = taskId }
 
+    private var activeExternalCast: QuadrupleCast? = null
+
+    private data class QuadrupleCast(
+        val taskId: Long,
+        val filePath: String,
+        val sourceUri: String,
+        val title: String,
+        val headersJson: String
+    )
+
     fun openStreamSheet(task: DownloadTaskEntity, preferHotspot: Boolean = false) {
+        activeExternalCast = QuadrupleCast(task.id, task.filePath, task.url, task.title, task.headersJson)
         _showStreamSheet.value = task
         val isLive = task.statusEnum != DownloadStatus.COMPLETED
         val s = settings.value
@@ -295,23 +306,68 @@ class QdmViewModel(application: Application) : AndroidViewModel(application) {
             preferHotspot = preferHotspot,
             port = s.streamPort,
             preBufferPercent = s.preBufferPercent,
-            keepAlive = s.streamKeepAlive
+            keepAlive = s.streamKeepAlive,
+            sourceUri = task.url,
+            headersJson = task.headersJson
+        )
+    }
+
+    fun openStreamForAnySource(
+        taskId: Long,
+        filePath: String,
+        sourceUri: String,
+        title: String,
+        headersJson: String,
+        preferHotspot: Boolean = false
+    ) {
+        val existing = tasks.value.firstOrNull { it.id == taskId && taskId > 0L }
+        if (existing != null) {
+            openStreamSheet(existing, preferHotspot)
+            return
+        }
+        val synthetic = DownloadTaskEntity(
+            id = taskId,
+            title = title.ifBlank { "QDM Stream" },
+            sanitizedFileName = title.ifBlank { "stream.mp4" },
+            url = sourceUri,
+            headersJson = headersJson,
+            filePath = filePath,
+            status = DownloadStatus.COMPLETED.name
+        )
+        activeExternalCast = QuadrupleCast(taskId, filePath, sourceUri, synthetic.title, headersJson)
+        _showStreamSheet.value = synthetic
+        val s = settings.value
+        LocalStreamService.start(
+            context = app,
+            taskId = taskId,
+            filePath = filePath,
+            title = synthetic.title,
+            isLive = false,
+            preferHotspot = preferHotspot,
+            port = s.streamPort,
+            preBufferPercent = s.preBufferPercent,
+            keepAlive = s.streamKeepAlive,
+            sourceUri = sourceUri,
+            headersJson = headersJson
         )
     }
 
     fun rebindStream(preferHotspot: Boolean) {
+        val cast = activeExternalCast
         val task = _showStreamSheet.value ?: return
         val s = settings.value
         LocalStreamService.start(
             context = app,
-            taskId = task.id,
-            filePath = task.filePath,
-            title = task.title,
+            taskId = cast?.taskId ?: task.id,
+            filePath = cast?.filePath ?: task.filePath,
+            title = cast?.title ?: task.title,
             isLive = task.statusEnum != DownloadStatus.COMPLETED,
             preferHotspot = preferHotspot,
             port = s.streamPort,
             preBufferPercent = s.preBufferPercent,
-            keepAlive = s.streamKeepAlive
+            keepAlive = s.streamKeepAlive,
+            sourceUri = cast?.sourceUri ?: task.url,
+            headersJson = cast?.headersJson ?: task.headersJson
         )
     }
 

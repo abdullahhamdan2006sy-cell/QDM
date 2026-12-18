@@ -16,13 +16,25 @@ android {
     applicationId = "com.qdm.downloadmanager.android"
     minSdk = 24
     targetSdk = 37
-    versionCode = 2
-    versionName = "1.1.0"
+    versionCode = 4
+    versionName = "1.2.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     ndk {
       abiFilters.clear()
       abiFilters += listOf("arm64-v8a")
+    }
+    val sdkRootPath = System.getenv("ANDROID_SDK_ROOT") ?: System.getenv("ANDROID_HOME") ?: ""
+    val hasNdkAndCmake = sdkRootPath.isNotBlank() &&
+      file("$sdkRootPath/ndk").listFiles()?.any { it.isDirectory } == true &&
+      file("$sdkRootPath/cmake").listFiles()?.any { it.isDirectory } == true
+    if (hasNdkAndCmake) {
+      externalNativeBuild {
+        cmake {
+          cppFlags += listOf("-std=c++17", "-O3", "-fexceptions", "-D_FILE_OFFSET_BITS=64", "-D_LARGEFILE64_SOURCE")
+          arguments += listOf("-DANDROID_STL=c++_shared")
+        }
+      }
     }
   }
 
@@ -33,6 +45,19 @@ android {
   packaging {
     jniLibs {
       useLegacyPackaging = true
+    }
+  }
+
+  val sdkRootPath = System.getenv("ANDROID_SDK_ROOT") ?: System.getenv("ANDROID_HOME") ?: ""
+  val hasNdkAndCmake = sdkRootPath.isNotBlank() &&
+    file("$sdkRootPath/ndk").listFiles()?.any { it.isDirectory } == true &&
+    file("$sdkRootPath/cmake").listFiles()?.any { it.isDirectory } == true
+  if (hasNdkAndCmake) {
+    externalNativeBuild {
+      cmake {
+        path = file("src/main/cpp/CMakeLists.txt")
+        version = "3.22.1"
+      }
     }
   }
 

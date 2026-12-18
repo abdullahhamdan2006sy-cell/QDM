@@ -54,6 +54,14 @@ jobs:
             fi
           fi
 
+      - name: Install Android NDK & CMake (arm64-v8a)
+        run: |
+          SDK_DIR="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          if [ -n "$SDK_DIR" ] && [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+            "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" "cmake;3.22.1" || true
+          fi
+
       - name: Run Unit Tests
         run: $GRADLE_CMD :app:testDebugUnitTest --no-daemon
 
@@ -70,27 +78,28 @@ jobs:
             export STORE_PASSWORD="$KEYSTORE_PASSWORD"
             export KEY_PASSWORD="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
             $GRADLE_CMD :app:assembleRelease --no-daemon
-            cp app/build/outputs/apk/release/*.apk QDM-v1.1.0.apk
+            cp app/build/outputs/apk/release/*.apk QDM-v1.2.0.apk
           else
             $GRADLE_CMD :app:assembleDebug --no-daemon
-            cp app/build/outputs/apk/debug/*.apk QDM-v1.1.0.apk
+            cp app/build/outputs/apk/debug/*.apk QDM-v1.2.0.apk
           fi
-          ls -lh QDM-v1.1.0.apk
+          ls -lh QDM-v1.2.0.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: QDM-v1.1.0.apk
-          path: QDM-v1.1.0.apk
+          name: QDM-v1.2.0.apk
+          path: QDM-v1.2.0.apk
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.0
-          name: QDM v1.1.0
+          tag_name: v1.2.0
+          name: QDM v1.2.0
           body: |
-            Automated build for **QDM** (`com.qdm.downloadmanager.android`, `arm64-v8a`, `versionCode = 2`).
+            Automated build for **QDM** (`com.qdm.downloadmanager.android`, `arm64-v8a`, `versionCode = 4`).
+            Native C++ streaming engine (`sendfile64`, 32 MB ring buffer), 32 MB remote reverse proxy, 100% software DSP audio engine (Android + Web), exact blueprint player parity, and HLS 60s chunked stall fix.
             Installs side-by-side next to VDM.
-          files: QDM-v1.1.0.apk
+          files: QDM-v1.2.0.apk
           fail_on_unmatched_files: true
           make_latest: true

@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
@@ -17,6 +18,7 @@ import androidx.core.app.ServiceCompat
 import com.qdm.downloadmanager.android.MainActivity
 import com.qdm.downloadmanager.android.QdmApp
 import com.qdm.downloadmanager.android.R
+import com.qdm.downloadmanager.android.core.util.HeaderCodec
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -38,6 +40,8 @@ data class StreamUiState(
     val isHotspot: Boolean = false,
     val title: String = "",
     val taskId: Long = -1L,
+    val sourceKind: StreamSourceKind = StreamSourceKind.FILE,
+    val engineInfo: String = "",
     val error: String? = null
 )
 
@@ -68,6 +72,8 @@ class LocalStreamService : Service() {
             ACTION_START -> {
                 val taskId = intent.getLongExtra(EXTRA_TASK_ID, -1L)
                 val filePath = intent.getStringExtra(EXTRA_FILE_PATH).orEmpty()
+                val sourceUriStr = intent.getStringExtra(EXTRA_SOURCE_URI).orEmpty()
+                val headersJson = intent.getStringExtra(EXTRA_HEADERS_JSON).orEmpty()
                 val title = intent.getStringExtra(EXTRA_TITLE).orEmpty()
                 val isLive = intent.getBooleanExtra(EXTRA_IS_LIVE, false)
                 val preferHotspot = intent.getBooleanExtra(EXTRA_PREFER_HOTSPOT, false)
@@ -89,7 +95,18 @@ class LocalStreamService : Service() {
                     }
                 }
 
-                startStream(taskId, filePath, title, isLive, preferHotspot, preferredPort, preBufferPct, keepAlive)
+                startStream(
+                    taskId = taskId,
+                    filePath = filePath,
+                    sourceUriStr = sourceUriStr,
+                    headersJson = headersJson,
+                    title = title,
+                    isLive = isLive,
+                    preferHotspot = preferHotspot,
+                    preferredPort = preferredPort,
+                    preBufferPct = preBufferPct,
+                    keepAlive = keepAlive
+                )
             }
         }
         return START_NOT_STICKY
@@ -98,6 +115,8 @@ class LocalStreamService : Service() {
     private fun startStream(
         taskId: Long,
         filePath: String,
+        sourceUriStr: String,
+        headersJson: String,
         title: String,
         isLive: Boolean,
         preferHotspot: Boolean,
@@ -123,8 +142,47 @@ class LocalStreamService : Service() {
                     server = it
                 }
                 val isHotspot = ep.isHotspot || preferHotspot
+                val taskHeaders = if (headersJson.isNotBlank()) {
+                    HeaderCodec.fromJson(headersJson)
+                } else if (taskId > 0L) {
+                    app.database.qdmDao().getTask(taskId)?.let { HeaderCodec.fromJson(it.headersJson) }.orEmpty()
+                } else emptyMap()
+
+                val file = filePath.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
+                val parsedUri = sourceUriStr.takeIf { it.isNotBlank() }?.let { runCatching { Uri.parse(it) }.getOrNull() }
+
+                when {
+                    file != null -> {
+                        srv.activeSourceKind = StreamSourceKind.FILE
+                        srv.activeFile = file
+                        srv.activeContentUri = null
+                        srv.activeRemoteUrl = null
+                        srv.activeRemoteHeaders = emptyMap()
+                    }
+                    parsedUri != null && parsedUri.scheme.equals("content", ignoreCase = true) -> {
+                        srv.activeSourceKind = StreamSourceKind.CONTENT_URI
+                        srv.activeFile = null
+                        srv.activeContentUri = parsedUri
+                        srv.activeRemoteUrl = null
+                        srv.activeRemoteHeaders = emptyMap()
+                    }
+                    parsedUri != null && (parsedUri.scheme.equals("http", true) || parsedUri.scheme.equals("https", true)) -> {
+                        srv.activeSourceKind = StreamSourceKind.REMOTE_URL
+                        srv.activeFile = null
+                        srv.activeContentUri = null
+                        srv.activeRemoteUrl = sourceUriStr
+                        srv.activeRemoteHeaders = taskHeaders
+                    }
+                    else -> {
+                        srv.activeSourceKind = StreamSourceKind.FILE
+                        srv.activeFile = filePath.takeIf { it.isNotBlank() }?.let { File(it) }
+                        srv.activeContentUri = null
+                        srv.activeRemoteUrl = null
+                        srv.activeRemoteHeaders = emptyMap()
+                    }
+                }
+
                 srv.activeTaskId = taskId
-                srv.activeFile = filePath.takeIf { it.isNotBlank() }?.let { File(it) }
                 srv.activeTitle = title.ifBlank { "QDM Stream" }
                 srv.activeIsLive = isLive
                 srv.activeIsHotspot = isHotspot
@@ -142,6 +200,8 @@ class LocalStreamService : Service() {
                     isHotspot = isHotspot,
                     title = srv.activeTitle,
                     taskId = taskId,
+                    sourceKind = srv.activeSourceKind,
+                    engineInfo = NativeStreamEngine.engineInfo(),
                     error = null
                 )
 
@@ -237,6 +297,8 @@ class LocalStreamService : Service() {
         const val ACTION_STOP = "com.qdm.stream.STOP"
         const val EXTRA_TASK_ID = "task_id"
         const val EXTRA_FILE_PATH = "file_path"
+        const val EXTRA_SOURCE_URI = "source_uri"
+        const val EXTRA_HEADERS_JSON = "headers_json"
         const val EXTRA_TITLE = "title"
         const val EXTRA_IS_LIVE = "is_live"
         const val EXTRA_PREFER_HOTSPOT = "prefer_hotspot"
@@ -256,12 +318,16 @@ class LocalStreamService : Service() {
             preferHotspot: Boolean = false,
             port: Int = 8080,
             preBufferPercent: Int = 10,
-            keepAlive: Boolean = true
+            keepAlive: Boolean = true,
+            sourceUri: String = "",
+            headersJson: String = ""
         ) {
             val intent = Intent(context, LocalStreamService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_TASK_ID, taskId)
                 putExtra(EXTRA_FILE_PATH, filePath)
+                putExtra(EXTRA_SOURCE_URI, sourceUri)
+                putExtra(EXTRA_HEADERS_JSON, headersJson)
                 putExtra(EXTRA_TITLE, title)
                 putExtra(EXTRA_IS_LIVE, isLive)
                 putExtra(EXTRA_PREFER_HOTSPOT, preferHotspot)

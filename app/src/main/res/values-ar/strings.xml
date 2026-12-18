@@ -147,7 +147,7 @@
     <string name="settings_notifications">السماح بالإشعارات</string>
     <string name="settings_error_log">سجل الأخطاء والتشخيص</string>
     <string name="settings_log_exported">تم تصدير السجل إلى %1$s</string>
-    <string name="settings_about">QDM v1.1.0 • com.qdm.downloadmanager.android</string>
+    <string name="settings_about">QDM v1.2.0 • com.qdm.downloadmanager.android</string>
 
     <!-- v1.1.0 New Strings -->
     <string name="status_connecting">جارٍ الاتصال…</string>
@@ -234,4 +234,11 @@
     <string name="player_rot_portrait">عمودي</string>
     <string name="player_no_video">تعذر فتح مصدر الفيديو</string>
     <string name="player_sub_off">إيقاف</string>
+    <string name="player_pro_settings">الإعدادات المتقدمة</string>
+    <string name="player_dsp_section">محرك الصوت (DSP برمجي)</string>
+    <string name="player_dolby_atmos">صوت Dolby Atmos المحيطي</string>
+    <string name="player_eq_title">معادل الصوت (5 نطاقات)</string>
+    <string name="player_jump_time">الانتقال إلى وقت محدد</string>
+    <string name="player_playback_section">التشغيل</string>
+    <string name="player_autoplay_next">تشغيل التالي تلقائياً</string>
 </resources>

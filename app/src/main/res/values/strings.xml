@@ -147,7 +147,7 @@
     <string name="settings_notifications">Allow Notifications</string>
     <string name="settings_error_log">Error Log / Diagnostics</string>
     <string name="settings_log_exported">Log exported to %1$s</string>
-    <string name="settings_about">QDM v1.1.0 • com.qdm.downloadmanager.android</string>
+    <string name="settings_about">QDM v1.2.0 • com.qdm.downloadmanager.android</string>
 
     <!-- v1.1.0 New Strings -->
     <string name="status_connecting">Connecting…</string>
@@ -234,4 +234,11 @@
     <string name="player_rot_portrait">Portrait</string>
     <string name="player_no_video">Unable to open video source</string>
     <string name="player_sub_off">Off</string>
+    <string name="player_pro_settings">Pro Settings</string>
+    <string name="player_dsp_section">Audio Engine (Software DSP)</string>
+    <string name="player_dolby_atmos">Dolby Atmos Spatial</string>
+    <string name="player_eq_title">5-Band Equalizer</string>
+    <string name="player_jump_time">Jump to Time</string>
+    <string name="player_playback_section">Playback</string>
+    <string name="player_autoplay_next">Auto-Play Next</string>
 </resources>

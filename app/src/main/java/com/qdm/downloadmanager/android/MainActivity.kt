@@ -340,9 +340,18 @@ class MainActivity : AppCompatActivity() {
     private fun handleIntentIfNeeded(intent: Intent?) {
         if (intent == null) return
         val streamTaskId = intent.getLongExtra(EXTRA_OPEN_STREAM_TASK_ID, -1L)
-        if (streamTaskId > 0L) {
-            val found = viewModel.tasks.value.firstOrNull { it.id == streamTaskId }
-            if (found != null) viewModel.openStreamSheet(found)
+        val streamPath = intent.getStringExtra(EXTRA_OPEN_STREAM_PATH).orEmpty()
+        val streamUri = intent.getStringExtra(EXTRA_OPEN_STREAM_URI).orEmpty()
+        if (streamTaskId > 0L || streamPath.isNotBlank() || streamUri.isNotBlank()) {
+            val streamTitle = intent.getStringExtra(EXTRA_OPEN_STREAM_TITLE).orEmpty()
+            val streamHeaders = intent.getStringExtra(EXTRA_OPEN_STREAM_HEADERS).orEmpty()
+            viewModel.openStreamForAnySource(
+                taskId = streamTaskId,
+                filePath = streamPath,
+                sourceUri = streamUri,
+                title = streamTitle,
+                headersJson = streamHeaders
+            )
             return
         }
         viewModel.handleIncomingIntent(intent)
@@ -357,7 +366,8 @@ class MainActivity : AppCompatActivity() {
             title = task.title,
             durationMs = task.durationMs,
             positionMs = task.lastPlaybackPositionMs,
-            isLive = isLive
+            isLive = isLive,
+            headersJson = task.headersJson
         )
     }
 
@@ -377,5 +387,8 @@ class MainActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_OPEN_STREAM_TASK_ID = "extra_open_stream_task_id"
         const val EXTRA_OPEN_STREAM_PATH = "extra_open_stream_path"
+        const val EXTRA_OPEN_STREAM_URI = "extra_open_stream_uri"
+        const val EXTRA_OPEN_STREAM_TITLE = "extra_open_stream_title"
+        const val EXTRA_OPEN_STREAM_HEADERS = "extra_open_stream_headers"
     }
 }

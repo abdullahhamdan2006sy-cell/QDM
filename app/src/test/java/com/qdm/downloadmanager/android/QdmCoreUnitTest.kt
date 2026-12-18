@@ -78,10 +78,13 @@ class QdmCoreUnitTest {
     }
 
     @Test
-    fun telemetry_stallTimeoutTripsOnlyAtZeroBytesAfter15s() {
-        assertEquals(false, com.qdm.downloadmanager.android.core.engine.DownloadTelemetry.shouldTripStallTimeout(0L, 14_999L))
-        assertEquals(true, com.qdm.downloadmanager.android.core.engine.DownloadTelemetry.shouldTripStallTimeout(0L, 15_000L))
-        assertEquals(false, com.qdm.downloadmanager.android.core.engine.DownloadTelemetry.shouldTripStallTimeout(1L, 30_000L))
+    fun telemetry_stallTimeoutTripsOnlyAfter60sWithoutData() {
+        assertEquals(false, com.qdm.downloadmanager.android.core.engine.DownloadTelemetry.shouldTripStallTimeout(0L, 59_999L))
+        assertEquals(true, com.qdm.downloadmanager.android.core.engine.DownloadTelemetry.shouldTripStallTimeout(0L, 60_000L))
+        assertEquals(false, com.qdm.downloadmanager.android.core.engine.DownloadTelemetry.shouldTripStallTimeout(1L, 120_000L))
+
+        assertEquals(false, com.qdm.downloadmanager.android.core.engine.DownloadTelemetry.shouldTripChunkStallTimeout(65_000L, 10_000L))
+        assertEquals(true, com.qdm.downloadmanager.android.core.engine.DownloadTelemetry.shouldTripChunkStallTimeout(70_000L, 10_000L))
     }
 
     @Test
@@ -103,5 +106,47 @@ class QdmCoreUnitTest {
         assertTrue(com.qdm.downloadmanager.android.core.engine.DownloadTelemetry.explainHttpCode(403).contains("403"))
         assertTrue(com.qdm.downloadmanager.android.core.engine.DownloadTelemetry.explainHttpCode(404).contains("404"))
         assertTrue(com.qdm.downloadmanager.android.core.engine.DownloadTelemetry.explainHttpCode(502).contains("502"))
+    }
+
+    @Test
+    fun dsp_softClipBrickwall_preventsClippingAbove100Percent() {
+        val clean = com.qdm.downloadmanager.android.player.AudioDspMath.softClipBrickwall(0.5f)
+        assertEquals(0.5f, clean, 0.0001f)
+        val hotPos = com.qdm.downloadmanager.android.player.AudioDspMath.softClipBrickwall(3.5f)
+        val hotNeg = com.qdm.downloadmanager.android.player.AudioDspMath.softClipBrickwall(-3.5f)
+        assertTrue(hotPos in 0.72f..0.995f)
+        assertTrue(hotNeg in -0.995f..-0.72f)
+    }
+
+    @Test
+    fun dsp_atmosAndEqPresets_applyClampedEffectiveBands() {
+        val cfg = com.qdm.downloadmanager.android.player.AudioDspConfig(
+            volumeBoostPct = 150,
+            eqPreset = com.qdm.downloadmanager.android.player.EqPreset.BASS_BOOST,
+            dolbyAtmosEnabled = true,
+            dolbyProfile = com.qdm.downloadmanager.android.player.DolbyAtmosProfile.MOVIES
+        )
+        val bands = cfg.effectiveBandsDb()
+        assertEquals(5, bands.size)
+        assertTrue(bands[0] > 7f && bands[0] <= 12f)
+        assertTrue(bands.all { it in -12f..12f })
+    }
+
+    @Test
+    fun remoteProxy_rewritesHlsSegmentsAndKeyUris() {
+        val m3u8 = """
+            #EXTM3U
+            #EXT-X-KEY:METHOD=AES-128,URI="keys/enc.key"
+            #EXTINF:6.0,
+            seg_001.ts
+            #EXTINF:6.0,
+            https://other.cdn/seg_002.ts
+        """.trimIndent()
+        val rewritten = com.qdm.downloadmanager.android.stream.RemoteStreamProxy.rewriteHlsPlaylist(
+            m3u8, "https://cdn.example.com/live/master.m3u8", "tok123"
+        )
+        assertTrue(rewritten.contains("/api/proxy?url=https%3A%2F%2Fcdn.example.com%2Flive%2Fkeys%2Fenc.key&token=tok123"))
+        assertTrue(rewritten.contains("/api/proxy?url=https%3A%2F%2Fcdn.example.com%2Flive%2Fseg_001.ts&token=tok123"))
+        assertTrue(rewritten.contains("/api/proxy?url=https%3A%2F%2Fother.cdn%2Fseg_002.ts&token=tok123"))
     }
 }

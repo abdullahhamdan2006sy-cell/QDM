@@ -3,7 +3,9 @@ package com.qdm.downloadmanager.android.stream
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.Uri
 import android.os.BatteryManager
+import android.os.ParcelFileDescriptor
 import com.qdm.downloadmanager.android.core.engine.DownloadTelemetry
 import com.qdm.downloadmanager.android.core.util.DiagnosticLogger
 import com.qdm.downloadmanager.android.core.util.StorageRouter
@@ -20,24 +22,24 @@ import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.File
-import java.io.FileInputStream
 import java.io.OutputStream
-import java.io.RandomAccessFile
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URLDecoder
-import java.nio.channels.Channels
+import java.net.URLEncoder
 import java.nio.charset.Charset
 import java.security.SecureRandom
 import java.util.Locale
 
+enum class StreamSourceKind { FILE, CONTENT_URI, REMOTE_URL }
+
 /**
- * Multi-threaded HTTP/1.1 Keep-Alive LAN/Hotspot streaming server built for >2 GB, >4 GB, and 10+ GB files.
- * - Strictly 64-bit Long Range/Content-Range/Content-Length/FileChannel.position()
- * - FileChannel.transferTo (1 MB chunks) with graceful buffered fallback for sparse/in-progress files
- * - Live telemetry (/api/live), Battery (/api/battery), Cross-Device Sync (/api/sync/position)
- * - Sandboxed Explorer (/api/files, /api/stream, /api/download) strictly blocking ../ traversal
+ * Multi-language HTTP/1.1 Keep-Alive LAN/Hotspot streaming server (v1.2.0):
+ * - C++ NDK sendfile64() + 32 MB ring buffer read-ahead via NativeStreamEngine (64-bit offsets for 40+ GB 4K files)
+ * - Cast ANY Video: downloaded QDM files, external file:// / content:// PFDs, and remote http(s):// / HLS via 32 MB cached reverse proxy
+ * - Real endpoints: /api/status, /api/explorer, /api/sync/position, /api/stream, /api/download, /api/proxy, /api/subtitles
+ * - Sandboxed explorer strictly blocking ../ path traversal outside Downloads/QDM/
  */
 class LocalStreamServer(
     private val context: Context,
@@ -45,15 +47,22 @@ class LocalStreamServer(
     private val logger: DiagnosticLogger
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val remoteProxy = RemoteStreamProxy(maxCacheBytes = 32L * 1024L * 1024L)
     private var serverSocket: ServerSocket? = null
+
     @Volatile var isRunning = false
         private set
     @Volatile var port: Int = 8080
         private set
     @Volatile var token: String = generateToken()
         private set
+
     @Volatile var activeTaskId: Long = -1L
+    @Volatile var activeSourceKind: StreamSourceKind = StreamSourceKind.FILE
     @Volatile var activeFile: File? = null
+    @Volatile var activeContentUri: Uri? = null
+    @Volatile var activeRemoteUrl: String? = null
+    @Volatile var activeRemoteHeaders: Map<String, String> = emptyMap()
     @Volatile var activeTitle: String = "QDM Stream"
     @Volatile var activeIsLive: Boolean = false
     @Volatile var activeIsHotspot: Boolean = false
@@ -66,6 +75,7 @@ class LocalStreamServer(
     fun start(preferredPort: Int = 8080): Int {
         if (isRunning) return port
         token = generateToken()
+        remoteProxy.clear()
         var chosen = preferredPort.coerceIn(1024, 65535)
         var sock: ServerSocket? = null
         while (chosen < minOf(65535, preferredPort + 25)) {
@@ -86,10 +96,8 @@ class LocalStreamServer(
             while (isRunning) {
                 try {
                     val client = bound.accept()
-                    client.tcpNoDelay = true
-                    client.sendBufferSize = 1024 * 1024
-                    client.receiveBufferSize = 256 * 1024
-                    client.soTimeout = 45_000
+                    NativeStreamEngine.tryTuneSocket(client)
+                    client.soTimeout = 60_000
                     lastActivityMs = System.currentTimeMillis()
                     launch(Dispatchers.IO) { handleClientKeepAlive(client) }
                 } catch (_: Throwable) {
@@ -97,12 +105,13 @@ class LocalStreamServer(
                 }
             }
         }
-        logger.info("StreamServer", "LAN Keep-Alive server bound to 0.0.0.0:$port (preBuffer=$preBufferPercent%)")
+        logger.info("StreamServer", "LAN server bound to 0.0.0.0:$port engine=${NativeStreamEngine.engineInfo()}")
         return port
     }
 
     fun stop() {
         isRunning = false
+        remoteProxy.clear()
         runCatching { serverSocket?.close() }
         serverSocket = null
         scope.cancel()
@@ -114,7 +123,7 @@ class LocalStreamServer(
             val output = BufferedOutputStream(s.getOutputStream(), 1024 * 1024)
             var requestsServed = 0
 
-            while (isRunning && requestsServed < 200) {
+            while (isRunning && requestsServed < 250) {
                 val requestLine = try {
                     readLineAscii(input)
                 } catch (_: Throwable) {
@@ -162,6 +171,7 @@ class LocalStreamServer(
                 val path = rawTarget.substringBefore('?')
                 val query = parseQuery(rawTarget.substringAfter('?', ""))
                 val rangeHeader = headers["range"]
+                val authorized = query["token"] == token
 
                 val streamSucceeded = try {
                     when {
@@ -170,7 +180,19 @@ class LocalStreamServer(
                             true
                         }
                         path == "/assets/hls.min.js" -> {
-                            serveAsset(output, "web/hls.min.js", "application/javascript", shouldKeepAlive)
+                            serveAsset(output, "web/hls.min.js", "application/javascript; charset=utf-8", shouldKeepAlive)
+                            true
+                        }
+                        path == "/assets/player.css" -> {
+                            serveAsset(output, "web/player.css", "text/css; charset=utf-8", shouldKeepAlive)
+                            true
+                        }
+                        path == "/assets/audio-dsp.js" -> {
+                            serveAsset(output, "web/audio-dsp.js", "application/javascript; charset=utf-8", shouldKeepAlive)
+                            true
+                        }
+                        path == "/assets/player.js" -> {
+                            serveAsset(output, "web/player.js", "application/javascript; charset=utf-8", shouldKeepAlive)
                             true
                         }
                         path == "/s/$token" -> {
@@ -178,45 +200,71 @@ class LocalStreamServer(
                             true
                         }
                         path == "/media/$token" -> {
-                            val file = activeFile
-                            if (file == null || !file.exists()) {
-                                sendSimple(output, 404, "text/plain", "Media not found", shouldKeepAlive)
-                                true
-                            } else {
-                                serveFile64(output, file, method == "HEAD", rangeHeader, asAttachment = false, shouldKeepAlive)
-                            }
+                            serveActiveSource(s, output, method == "HEAD", rangeHeader, shouldKeepAlive)
                         }
-                        path == "/api/battery" && query["token"] == token -> {
+                        (path == "/api/status" || path == "/api/live") && authorized -> {
+                            serveStatusTelemetry(output, shouldKeepAlive)
+                            true
+                        }
+                        path == "/api/battery" && authorized -> {
                             serveBattery(output, shouldKeepAlive)
                             true
                         }
-                        path == "/api/live" && query["token"] == token -> {
-                            serveLiveTelemetry(output, shouldKeepAlive)
-                            true
-                        }
-                        path == "/api/files" && query["token"] == token -> {
+                        (path == "/api/explorer" || path == "/api/files") && authorized -> {
                             serveExplorerJson(output, query["path"].orEmpty(), shouldKeepAlive)
                             true
                         }
-                        path == "/api/stream" && query["token"] == token -> {
+                        path == "/api/stream" && authorized -> {
+                            val reqId = query["id"]
+                            val reqPath = query["path"].orEmpty()
+                            when {
+                                reqId == "active" && reqPath.isBlank() -> {
+                                    serveActiveSource(s, output, method == "HEAD", rangeHeader, shouldKeepAlive)
+                                }
+                                else -> {
+                                    val target = resolveSandboxedFile(reqPath)
+                                    if (target == null || !target.exists() || target.isDirectory) {
+                                        sendSimple(output, 403, "text/plain", "Forbidden or missing", shouldKeepAlive)
+                                        true
+                                    } else {
+                                        serveFile64(s, output, target, method == "HEAD", rangeHeader, asAttachment = false, shouldKeepAlive)
+                                    }
+                                }
+                            }
+                        }
+                        path == "/api/download" && authorized -> {
                             val target = resolveSandboxedFile(query["path"].orEmpty())
                             if (target == null || !target.exists() || target.isDirectory) {
                                 sendSimple(output, 403, "text/plain", "Forbidden or missing", shouldKeepAlive)
                                 true
                             } else {
-                                serveFile64(output, target, method == "HEAD", rangeHeader, asAttachment = false, shouldKeepAlive)
+                                serveFile64(s, output, target, method == "HEAD", rangeHeader, asAttachment = true, shouldKeepAlive)
                             }
                         }
-                        path == "/api/download" && query["token"] == token -> {
-                            val target = resolveSandboxedFile(query["path"].orEmpty())
-                            if (target == null || !target.exists() || target.isDirectory) {
-                                sendSimple(output, 403, "text/plain", "Forbidden or missing", shouldKeepAlive)
+                        path == "/api/proxy" && authorized -> {
+                            val targetUrl = query["url"].orEmpty()
+                            if (!targetUrl.startsWith("http://", true) && !targetUrl.startsWith("https://", true)) {
+                                sendSimple(output, 400, "text/plain", "Invalid proxy URL scheme", shouldKeepAlive)
                                 true
                             } else {
-                                serveFile64(output, target, method == "HEAD", rangeHeader, asAttachment = true, shouldKeepAlive)
+                                remoteProxy.proxyRequest(
+                                    targetUrl = targetUrl,
+                                    baseHeaders = activeRemoteHeaders,
+                                    rangeHeader = rangeHeader,
+                                    headOnly = method == "HEAD",
+                                    token = token,
+                                    output = output,
+                                    keepAlive = shouldKeepAlive,
+                                    writeHeadersFn = { code, reason, type, len, ka, extra ->
+                                        writeHeaders(output, code, reason, type, len, ka, extra)
+                                    },
+                                    sendErrorFn = { code, msg ->
+                                        sendSimple(output, code, "text/plain; charset=utf-8", msg, false)
+                                    }
+                                )
                             }
                         }
-                        path == "/api/subtitles" && query["token"] == token -> {
+                        path == "/api/subtitles" && authorized -> {
                             val target = resolveSandboxedFile(query["path"].orEmpty())
                             if (target == null || !target.exists() || target.isDirectory) {
                                 sendSimple(output, 404, "text/plain", "Subtitle not found", shouldKeepAlive)
@@ -228,7 +276,7 @@ class LocalStreamServer(
                             }
                             true
                         }
-                        path == "/api/sync/position" && query["token"] == token -> {
+                        path == "/api/sync/position" && authorized -> {
                             handleSyncPosition(output, method, query, bodyBytes, shouldKeepAlive)
                             true
                         }
@@ -247,6 +295,112 @@ class LocalStreamServer(
         }
     }
 
+    private fun serveActiveSource(
+        socket: Socket,
+        output: OutputStream,
+        headOnly: Boolean,
+        rangeHeader: String?,
+        keepAlive: Boolean
+    ): Boolean {
+        return when (activeSourceKind) {
+            StreamSourceKind.FILE -> {
+                val file = activeFile
+                if (file == null || !file.exists()) {
+                    sendSimple(output, 404, "text/plain", "Media file not found", keepAlive)
+                    true
+                } else {
+                    serveFile64(socket, output, file, headOnly, rangeHeader, asAttachment = false, keepAlive)
+                }
+            }
+            StreamSourceKind.CONTENT_URI -> {
+                val uri = activeContentUri
+                if (uri == null) {
+                    sendSimple(output, 404, "text/plain", "Content URI unavailable", keepAlive)
+                    true
+                } else {
+                    serveContentUri64(socket, output, uri, headOnly, rangeHeader, keepAlive)
+                }
+            }
+            StreamSourceKind.REMOTE_URL -> {
+                val url = activeRemoteUrl
+                if (url.isNullOrBlank()) {
+                    sendSimple(output, 404, "text/plain", "Remote URL unavailable", keepAlive)
+                    true
+                } else {
+                    remoteProxy.proxyRequest(
+                        targetUrl = url,
+                        baseHeaders = activeRemoteHeaders,
+                        rangeHeader = rangeHeader,
+                        headOnly = headOnly,
+                        token = token,
+                        output = output,
+                        keepAlive = keepAlive,
+                        writeHeadersFn = { code, reason, type, len, ka, extra ->
+                            writeHeaders(output, code, reason, type, len, ka, extra)
+                        },
+                        sendErrorFn = { code, msg ->
+                            sendSimple(output, code, "text/plain; charset=utf-8", msg, false)
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    private fun serveContentUri64(
+        socket: Socket,
+        output: OutputStream,
+        uri: Uri,
+        headOnly: Boolean,
+        rangeHeader: String?,
+        keepAlive: Boolean
+    ): Boolean {
+        val pfd: ParcelFileDescriptor = runCatching {
+            context.contentResolver.openFileDescriptor(uri, "r")
+        }.getOrNull() ?: run {
+            sendSimple(output, 403, "text/plain", "Cannot open content:// stream", keepAlive)
+            return true
+        }
+        return pfd.use { descriptor ->
+            val fileLen = descriptor.statSize.takeIf { it > 0L } ?: 0L
+            val mime = context.contentResolver.getType(uri) ?: "video/mp4"
+            val extra = mutableMapOf("Accept-Ranges" to "bytes")
+
+            if (fileLen <= 0L) {
+                writeHeaders(output, 200, "OK", mime, -1L, false, extra)
+                output.flush()
+                if (headOnly) return@use true
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { it.copyTo(output, 128 * 1024) }
+                }
+                return@use false
+            }
+
+            val isRangeReq = !rangeHeader.isNullOrBlank() && rangeHeader.startsWith("bytes=", true)
+            val range = if (isRangeReq) DownloadTelemetry.parseByteRange64(rangeHeader, fileLen)
+            else 0L..(fileLen - 1L)
+
+            if (isRangeReq && range == null) {
+                writeHeaders(
+                    output, 416, "Range Not Satisfiable", "text/plain", 0L, keepAlive,
+                    mapOf("Content-Range" to "bytes */$fileLen")
+                )
+                return@use true
+            }
+
+            val start = range!!.first
+            val end = range.last
+            val contentLen = end - start + 1L
+            val code = if (isRangeReq) 206 else 200
+            val reason = if (isRangeReq) "Partial Content" else "OK"
+            if (isRangeReq) extra["Content-Range"] = "bytes $start-$end/$fileLen"
+
+            writeHeaders(output, code, reason, mime, contentLen, keepAlive, extra)
+            if (headOnly || contentLen <= 0L) return@use true
+            NativeStreamEngine.streamPfdRange(descriptor, socket, output, start, contentLen)
+        }
+    }
+
     private fun handleSyncPosition(
         output: OutputStream,
         method: String,
@@ -260,7 +414,7 @@ class LocalStreamServer(
             val posMs = (obj?.optLong("positionMs", 0L) ?: 0L).coerceAtLeast(0L)
             val speed = (obj?.optDouble("playbackSpeed", 1.0)?.toFloat() ?: 1.0f).coerceIn(0.5f, 2.0f)
             val subOffsetMs = obj?.optLong("subtitleOffsetMs", 0L) ?: 0L
-            val subSizeSp = (obj?.optInt("subtitleSizeSp", 18) ?: 18).coerceIn(12, 32)
+            val subSizeSp = (obj?.optInt("subtitleSizeSp", 18) ?: 18).coerceIn(14, 44)
             if (tid > 0L) {
                 runBlocking {
                     runCatching {
@@ -285,14 +439,24 @@ class LocalStreamServer(
 
     private fun servePlayerHtml(output: OutputStream, keepAlive: Boolean) {
         val raw = context.assets.open("web/player.html").bufferedReader(Charsets.UTF_8).readText()
-        val f = activeFile
-        val isHls = f?.extension?.equals("m3u8", true) == true
-        val avail = f?.length() ?: 0L
+        val isHls = when (activeSourceKind) {
+            StreamSourceKind.FILE -> activeFile?.extension?.equals("m3u8", true) == true
+            StreamSourceKind.REMOTE_URL -> activeRemoteUrl?.let { RemoteStreamProxy.looksLikePlaylistUrl(it) || it.contains(".m3u8", true) } == true
+            StreamSourceKind.CONTENT_URI -> false
+        }
+        val mediaUrl = when (activeSourceKind) {
+            StreamSourceKind.REMOTE_URL -> {
+                val u = activeRemoteUrl.orEmpty()
+                if (u.isNotBlank()) RemoteStreamProxy.proxyPath(u, token) else "/media/$token"
+            }
+            else -> "/media/$token"
+        }
+        val avail = if (activeSourceKind == StreamSourceKind.FILE) activeFile?.length() ?: 0L else 0L
         val safeTitle = activeTitle.replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
         val modeLabel = if (activeIsHotspot) "Hotspot" else "Wi-Fi"
         val html = raw
             .replace("__TOKEN__", token)
-            .replace("__MEDIA_URL__", "/media/$token")
+            .replace("__MEDIA_URL__", mediaUrl)
             .replace("__TITLE__", safeTitle)
             .replace("__IS_HLS__", isHls.toString())
             .replace("__IS_LIVE__", activeIsLive.toString())
@@ -300,6 +464,8 @@ class LocalStreamServer(
             .replace("__TASK_ID__", activeTaskId.toString())
             .replace("__PREBUFFER_PCT__", preBufferPercent.toString())
             .replace("__MODE_LABEL__", modeLabel)
+            .replace("__SOURCE_KIND__", activeSourceKind.name)
+            .replace("__ENGINE__", NativeStreamEngine.engineInfo())
         val bytes = html.toByteArray(Charsets.UTF_8)
         writeHeaders(output, 200, "OK", "text/html; charset=utf-8", bytes.size.toLong(), keepAlive, emptyMap())
         output.write(bytes)
@@ -318,31 +484,44 @@ class LocalStreamServer(
         output.write(bytes)
     }
 
-    private fun serveBattery(output: OutputStream, keepAlive: Boolean) {
+    private fun readBatteryPair(): Pair<Int, Boolean> {
         val bat = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val level = bat?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val scale = bat?.getIntExtra(BatteryManager.EXTRA_SCALE, 100)?.coerceAtLeast(1) ?: 100
         val pct = if (level >= 0) (level * 100) / scale else 100
         val status = bat?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
         val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+        return pct to charging
+    }
+
+    private fun serveBattery(output: OutputStream, keepAlive: Boolean) {
+        val (pct, charging) = readBatteryPair()
         sendSimple(output, 200, "application/json", """{"level":$pct,"charging":$charging}""", keepAlive)
     }
 
-    private fun serveLiveTelemetry(output: OutputStream, keepAlive: Boolean) {
+    private fun serveStatusTelemetry(output: OutputStream, keepAlive: Boolean) {
         val task = if (activeTaskId > 0L) runBlocking { dao.getTask(activeTaskId) } else null
-        val diskLen = activeFile?.takeIf { it.exists() }?.length() ?: 0L
+        val diskLen = if (activeSourceKind == StreamSourceKind.FILE) activeFile?.takeIf { it.exists() }?.length() ?: 0L else 0L
         val downloaded = maxOf(task?.downloadedBytes ?: 0L, diskLen)
         val total = task?.totalBytes ?: diskLen
         val pct = if (total > 0L) ((downloaded.toDouble() * 100.0) / total.toDouble()).coerceIn(0.0, 100.0) else 100.0
-        val speed = task?.speedBytesPerSec ?: 0L
-        val isLive = task != null && task.statusEnum != DownloadStatus.COMPLETED
+        val dlSpeed = task?.speedBytesPerSec ?: 0L
+        val isLive = activeIsLive || (task != null && task.statusEnum != DownloadStatus.COMPLETED)
+        val (battPct, charging) = readBatteryPair()
         val json = JSONObject().apply {
             put("isLive", isLive)
             put("downloadedBytes", downloaded)
             put("totalBytes", total)
             put("percent", pct)
-            put("speedBytesPerSec", speed)
+            put("speedBytesPerSec", dlSpeed)
+            put("serverRateBps", NativeStreamEngine.getLastRateBps())
+            put("proxyCacheBytes", remoteProxy.getCacheUsageBytes())
+            put("ringBufferBytes", NativeStreamEngine.RING_BUFFER_BYTES)
+            put("engine", NativeStreamEngine.engineInfo())
+            put("battery", battPct)
+            put("charging", charging)
             put("mode", if (activeIsHotspot) "Hotspot" else "Wi-Fi")
+            put("sourceKind", activeSourceKind.name)
             put("preBufferPercent", preBufferPercent)
         }.toString()
         sendSimple(output, 200, "application/json; charset=utf-8", json, keepAlive)
@@ -350,12 +529,15 @@ class LocalStreamServer(
 
     private fun serveExplorerJson(output: OutputStream, relPath: String, keepAlive: Boolean) {
         val dir = resolveSandboxedFile(relPath) ?: qdmRoot
+        val allTasks = runBlocking { runCatching { dao.getActiveTasks() }.getOrDefault(emptyList()) }
         val items = JSONArray()
         dir.listFiles()
             ?.sortedWith(compareByDescending<File> { it.isDirectory }.thenBy { it.name.lowercase(Locale.US) })
             ?.forEach { file ->
                 val rel = file.canonicalPath.removePrefix(qdmRoot.canonicalPath).trimStart(File.separatorChar)
                     .replace(File.separatorChar, '/')
+                val encRel = URLEncoder.encode(rel, "UTF-8")
+                val matchingTask = allTasks.firstOrNull { File(it.filePath).canonicalPath == runCatching { file.canonicalPath }.getOrNull() }
                 items.put(
                     JSONObject().apply {
                         put("name", file.name)
@@ -363,16 +545,24 @@ class LocalStreamServer(
                         put("isDir", file.isDirectory)
                         put("size", if (file.isDirectory) 0L else file.length())
                         put("ext", if (file.isDirectory) "" else file.extension.lowercase(Locale.US))
+                        put("streamUrl", if (file.isDirectory) "" else "/api/stream?path=$encRel&token=$token")
+                        put("downloadUrl", if (file.isDirectory) "" else "/api/download?path=$encRel&token=$token")
+                        put("resumeMs", matchingTask?.lastPlaybackPositionMs ?: 0L)
                     }
                 )
             }
-        sendSimple(output, 200, "application/json; charset=utf-8", JSONObject().put("items", items).toString(), keepAlive)
+        val cleanPath = dir.canonicalPath.removePrefix(qdmRoot.canonicalPath).trimStart(File.separatorChar).replace(File.separatorChar, '/')
+        sendSimple(
+            output, 200, "application/json; charset=utf-8",
+            JSONObject().put("path", cleanPath).put("items", items).toString(),
+            keepAlive
+        )
     }
 
     /**
      * Sandboxed path resolver strictly blocking ../ path traversal outside Downloads/QDM/.
      */
-    private fun resolveSandboxedFile(relPath: String): File? {
+    fun resolveSandboxedFile(relPath: String): File? {
         val clean = relPath.replace('\\', '/').trimStart('/')
         if (clean.contains("..")) return null
         return runCatching {
@@ -384,11 +574,8 @@ class LocalStreamServer(
         }.getOrNull()
     }
 
-    /**
-     * 64-bit Range-safe HTTP/1.1 streamer supporting >2 GB / >4 GB / 10+ GB files.
-     * Uses FileChannel.transferTo (1 MB chunks) with graceful buffered fallback for sparse/growing files.
-     */
     private fun serveFile64(
+        socket: Socket,
         output: OutputStream,
         file: File,
         headOnly: Boolean,
@@ -430,50 +617,14 @@ class LocalStreamServer(
         writeHeaders(output, statusCode, reason, mime, contentLen, keepAlive, extra)
         output.flush()
         if (headOnly || contentLen <= 0L) return true
-
-        return try {
-            FileInputStream(file).use { fis ->
-                val inChannel = fis.channel
-                val outChannel = Channels.newChannel(output)
-                var pos = start
-                var remaining = contentLen
-                val chunkStep = 1024L * 1024L
-                var zeroTransferFallback = false
-
-                while (remaining > 0L) {
-                    val want = minOf(chunkStep, remaining)
-                    val sent = inChannel.transferTo(pos, want, outChannel)
-                    if (sent <= 0L) {
-                        zeroTransferFallback = true
-                        break
-                    }
-                    pos += sent
-                    remaining -= sent
-                }
-
-                // Graceful buffered fallback for sparse/in-progress files where transferTo stalls
-                if (zeroTransferFallback && remaining > 0L) {
-                    streamBufferedFallback(file, pos, remaining, output)
-                }
-            }
-            true
-        } catch (_: Throwable) {
-            false
-        }
-    }
-
-    private fun streamBufferedFallback(file: File, startPos: Long, count: Long, output: OutputStream) {
-        RandomAccessFile(file, "r").use { raf ->
-            raf.seek(startPos)
-            val buf = ByteArray(256 * 1024)
-            var remaining = count
-            while (remaining > 0L) {
-                val read = raf.read(buf, 0, minOf(buf.size.toLong(), remaining).toInt())
-                if (read <= 0) break
-                output.write(buf, 0, read)
-                remaining -= read
-            }
-        }
+        return NativeStreamEngine.streamFileRange(
+            file = file,
+            socket = socket,
+            output = output,
+            startOffset = start,
+            length = contentLen,
+            preferZeroCopy = !activeIsLive
+        )
     }
 
     private fun writeHeaders(
@@ -488,15 +639,16 @@ class LocalStreamServer(
         val sb = StringBuilder()
         sb.append("HTTP/1.1 $code $reason\r\n")
         sb.append("Content-Type: $contentType\r\n")
-        sb.append("Content-Length: $contentLength\r\n")
+        if (contentLength >= 0L) sb.append("Content-Length: $contentLength\r\n")
         if (keepAlive) {
             sb.append("Connection: keep-alive\r\n")
-            sb.append("Keep-Alive: timeout=30, max=200\r\n")
+            sb.append("Keep-Alive: timeout=45, max=250\r\n")
         } else {
             sb.append("Connection: close\r\n")
         }
         sb.append("Access-Control-Allow-Origin: *\r\n")
-        sb.append("Access-Control-Allow-Headers: Content-Type, Range\r\n")
+        sb.append("Access-Control-Allow-Headers: Content-Type, Range, Origin, Referer\r\n")
+        sb.append("Access-Control-Expose-Headers: Content-Range, Content-Length, Accept-Ranges, X-QDM-Cache\r\n")
         sb.append("Access-Control-Allow-Methods: GET, POST, HEAD, OPTIONS\r\n")
         extra.forEach { (k, v) -> sb.append("$k: $v\r\n") }
         sb.append("\r\n")
@@ -548,7 +700,7 @@ class LocalStreamServer(
     }
 
     private fun generateToken(): String {
-        val bytes = ByteArray(9)
+        val bytes = ByteArray(10)
         SecureRandom().nextBytes(bytes)
         return bytes.joinToString("") { "%02x".format(it) }
     }

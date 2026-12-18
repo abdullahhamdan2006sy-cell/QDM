@@ -23,8 +23,10 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -34,9 +36,10 @@ import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * Progressive HLS engine (v1.1.0 hardened):
+ * Progressive HLS engine (v1.2.0 hardened):
  * - Zero fake metrics: uses monotonic elapsedRealtime(), real activeThreads count (0 while connecting)
- * - 15s 0-byte stall timeout that fails explicitly with root-cause message
+ * - 60s chunk-level stall watchdog reset on every bytesRead > 0 inside InputStream.read
+ * - 3x segment & AES-key retry with exponential backoff (1s, 2s, 4s)
  * - Forwards all headers across redirects for playlist, segments, and AES keys
  * - Adaptive Watch-Priority Mode + immediate growing .ts append
  * - Bulletproof FFmpeg TS -> MP4/MKV/MOV upon completion + MediaStore publish
@@ -97,6 +100,10 @@ class HlsDownloadWorker(
         val completedSegs = AtomicInteger(0)
         val activeThreads = AtomicInteger(0)
         val sessionStartElapsed = SystemClock.elapsedRealtime()
+        val lastDataTimestampMs = AtomicLong(sessionStartElapsed)
+        val lastActiveHost = java.util.concurrent.atomic.AtomicReference("")
+        val lastActiveSegIdx = AtomicInteger(-1)
+        val lastHttpStatus = AtomicInteger(0)
         val stalledOut = AtomicBoolean(false)
 
         var totalSegs = initialTask.totalSegments
@@ -272,10 +279,16 @@ class HlsDownloadWorker(
                 val watchdog = launch(Dispatchers.IO) {
                     while (isActive && pending.isNotEmpty()) {
                         delay(1000L)
-                        val elapsed = SystemClock.elapsedRealtime() - sessionStartElapsed
-                        if (DownloadTelemetry.shouldTripStallTimeout(bytesReceivedThisSession.get(), elapsed)) {
+                        val nowElapsed = SystemClock.elapsedRealtime()
+                        if (DownloadTelemetry.shouldTripChunkStallTimeout(nowElapsed, lastDataTimestampMs.get(), DownloadTelemetry.STALL_TIMEOUT_MS)) {
                             stalledOut.set(true)
-                            throw IllegalStateException("Stalled — No HLS data received after 15 seconds. Check link headers or expiration.")
+                            val host = lastActiveHost.get().ifBlank { runCatching { URI(initialTask.url).host }.getOrNull().orEmpty().ifBlank { "unknown" } }
+                            val segIdx = lastActiveSegIdx.get()
+                            val httpCode = lastHttpStatus.get()
+                            val received = bytesReceivedThisSession.get()
+                            throw IllegalStateException(
+                                "Stalled — No HLS data received for 60s (host=$host, seg=$segIdx, http=$httpCode, received=${received}B). Check link headers or expiration."
+                            )
                         }
                     }
                 }
@@ -285,10 +298,25 @@ class HlsDownloadWorker(
                         launch(Dispatchers.IO) {
                             while (isActive) {
                                 val seg = claimNextSegment() ?: break
+                                var markedActive = false
+                                lastActiveSegIdx.set(seg.segmentIndex)
+                                lastActiveHost.set(runCatching { URI(seg.uri).host }.getOrNull().orEmpty())
                                 try {
-                                    val rawBytes = fetchSegmentBytes(seg, headers) { firstByte ->
-                                        if (firstByte) activeThreads.incrementAndGet()
-                                    }
+                                    val rawBytes = fetchSegmentBytesWithRetry(
+                                        seg = seg,
+                                        headers = headers,
+                                        onHttpStatus = { code -> lastHttpStatus.set(code) },
+                                        onChunkReceived = { chunkLen ->
+                                            lastDataTimestampMs.set(SystemClock.elapsedRealtime())
+                                            bytesReceivedThisSession.addAndGet(chunkLen.toLong())
+                                            downloadedBytes.addAndGet(chunkLen.toLong())
+                                            if (!markedActive) {
+                                                markedActive = true
+                                                activeThreads.incrementAndGet()
+                                            }
+                                            emitTelemetry(false)
+                                        }
+                                    )
                                     val partFile = File(segCacheDir, "seg_${seg.segmentIndex}.ts")
                                     partFile.writeBytes(rawBytes)
                                     dao.markSegmentDownloaded(taskId, seg.segmentIndex, true, rawBytes.size.toLong(), partFile.absolutePath)
@@ -299,8 +327,6 @@ class HlsDownloadWorker(
                                     )
                                     pending.remove(seg.segmentIndex)
                                     inFlight.remove(seg.segmentIndex)
-                                    downloadedBytes.addAndGet(rawBytes.size.toLong())
-                                    bytesReceivedThisSession.addAndGet(rawBytes.size.toLong())
                                     completedSegs.incrementAndGet()
                                     flushSequentialTs()
                                     emitTelemetry(false)
@@ -311,7 +337,7 @@ class HlsDownloadWorker(
                                     inFlight.remove(seg.segmentIndex)
                                     throw err
                                 } finally {
-                                    if (activeThreads.get() > 0) activeThreads.decrementAndGet()
+                                    if (markedActive && activeThreads.get() > 0) activeThreads.decrementAndGet()
                                 }
                             }
                         }
@@ -385,7 +411,7 @@ class HlsDownloadWorker(
             )
             throw ce
         } catch (err: Throwable) {
-            val msg = if (stalledOut.get()) err.message ?: "Stalled after 15s" else DownloadTelemetry.explainThrowable(err)
+            val msg = if (stalledOut.get()) err.message ?: "Stalled after 60s" else DownloadTelemetry.explainThrowable(err)
             logger.error("HlsWorker", "HLS failed for ${initialTask.sanitizedFileName}: $msg")
             dao.recordTaskError(
                 id = taskId,
@@ -412,48 +438,117 @@ class HlsDownloadWorker(
         }
     }
 
-    private fun fetchSegmentBytes(
+    private suspend fun fetchSegmentBytesWithRetry(
         seg: HlsSegmentEntity,
         headers: Map<String, String>,
-        onActive: (Boolean) -> Unit
+        onHttpStatus: (Int) -> Unit,
+        onChunkReceived: (Int) -> Unit
     ): ByteArray {
-        var marked = false
-        val encryptedOrPlain = HttpClientProvider.executeWithHeaderForwarding(
-            client = HttpClientProvider.sharedClient,
-            url = seg.uri,
-            method = "GET",
-            headers = headers
-        ).use { resp ->
-            if (!resp.isSuccessful) throw IllegalStateException("Segment ${seg.segmentIndex}: ${DownloadTelemetry.explainHttpCode(resp.code)}")
-            if (!marked) {
-                marked = true
-                onActive(true)
+        val backoffDelays = longArrayOf(1_000L, 2_000L, 4_000L)
+        val host = runCatching { URI(seg.uri).host }.getOrNull().orEmpty().ifBlank { "unknown" }
+        var lastError: Throwable? = null
+        var attemptBytes = 0L
+        var lastCode = 0
+
+        for (attempt in 0..backoffDelays.size) {
+            attemptBytes = 0L
+            try {
+                val encryptedOrPlain = HttpClientProvider.executeWithHeaderForwarding(
+                    client = HttpClientProvider.sharedClient,
+                    url = seg.uri,
+                    method = "GET",
+                    headers = headers
+                ).use { resp ->
+                    lastCode = resp.code
+                    onHttpStatus(resp.code)
+                    if (!resp.isSuccessful) {
+                        throw IllegalStateException(
+                            "Segment ${seg.segmentIndex} (host=$host, http=${resp.code}): ${DownloadTelemetry.explainHttpCode(resp.code)}"
+                        )
+                    }
+                    val bodyStream = resp.body?.byteStream()
+                        ?: throw IllegalStateException("Empty segment ${seg.segmentIndex} (host=$host, http=${resp.code})")
+                    val out = ByteArrayOutputStream(256 * 1024)
+                    val buffer = ByteArray(32 * 1024)
+                    bodyStream.use { stream ->
+                        while (true) {
+                            val n = stream.read(buffer)
+                            if (n <= 0) break
+                            out.write(buffer, 0, n)
+                            attemptBytes += n
+                            onChunkReceived(n)
+                        }
+                    }
+                    val bytes = out.toByteArray()
+                    if (bytes.isEmpty()) {
+                        throw IllegalStateException("Zero bytes returned for segment ${seg.segmentIndex} (host=$host, http=${resp.code})")
+                    }
+                    bytes
+                }
+
+                val keyUri = seg.keyUri ?: return encryptedOrPlain
+                val keyBytes = fetchAesKeyWithRetry(keyUri, headers, onHttpStatus)
+                val ivBytes = if (!seg.keyIvHex.isNullOrBlank()) {
+                    val hex = seg.keyIvHex.padStart(32, '0').takeLast(32)
+                    ByteArray(16) { i -> hex.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
+                } else {
+                    ByteArray(16).also { buf ->
+                        val v = seg.segmentIndex.toLong()
+                        for (i in 0..7) buf[15 - i] = ((v ushr (i * 8)) and 0xFF).toByte()
+                    }
+                }
+                val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
+                cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(keyBytes, "AES"), IvParameterSpec(ivBytes))
+                return cipher.doFinal(encryptedOrPlain)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Throwable) {
+                lastError = err
+                if (attempt < backoffDelays.size) {
+                    delay(backoffDelays[attempt])
+                } else {
+                    throw IllegalStateException(
+                        "Segment ${seg.segmentIndex} failed after ${attempt + 1} attempts (host=$host, http=$lastCode, bytes=$attemptBytes): ${err.message ?: err.javaClass.simpleName}",
+                        err
+                    )
+                }
             }
-            resp.body?.bytes() ?: throw IllegalStateException("Empty segment ${seg.segmentIndex}")
         }
-        val keyUri = seg.keyUri ?: return encryptedOrPlain
-        val keyBytes = keyCache.getOrPut(keyUri) {
-            HttpClientProvider.executeWithHeaderForwarding(
-                client = HttpClientProvider.sharedClient,
-                url = keyUri,
-                method = "GET",
-                headers = headers
-            ).use { resp ->
-                if (!resp.isSuccessful) throw IllegalStateException("AES key: ${DownloadTelemetry.explainHttpCode(resp.code)}")
-                resp.body?.bytes() ?: throw IllegalStateException("Empty AES key")
+        throw lastError ?: IllegalStateException("Segment ${seg.segmentIndex} failed (host=$host)")
+    }
+
+    private suspend fun fetchAesKeyWithRetry(
+        keyUri: String,
+        headers: Map<String, String>,
+        onHttpStatus: (Int) -> Unit
+    ): ByteArray {
+        keyCache[keyUri]?.let { return it }
+        val backoffDelays = longArrayOf(1_000L, 2_000L, 4_000L)
+        val host = runCatching { URI(keyUri).host }.getOrNull().orEmpty().ifBlank { "unknown" }
+        var lastError: Throwable? = null
+        for (attempt in 0..backoffDelays.size) {
+            try {
+                val bytes = HttpClientProvider.executeWithHeaderForwarding(
+                    client = HttpClientProvider.sharedClient,
+                    url = keyUri,
+                    method = "GET",
+                    headers = headers
+                ).use { resp ->
+                    onHttpStatus(resp.code)
+                    if (!resp.isSuccessful) {
+                        throw IllegalStateException("AES key (host=$host, http=${resp.code}): ${DownloadTelemetry.explainHttpCode(resp.code)}")
+                    }
+                    resp.body?.bytes() ?: throw IllegalStateException("Empty AES key (host=$host, http=${resp.code})")
+                }
+                keyCache[keyUri] = bytes
+                return bytes
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Throwable) {
+                lastError = err
+                if (attempt < backoffDelays.size) delay(backoffDelays[attempt])
             }
         }
-        val ivBytes = if (!seg.keyIvHex.isNullOrBlank()) {
-            val hex = seg.keyIvHex.padStart(32, '0').takeLast(32)
-            ByteArray(16) { i -> hex.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
-        } else {
-            ByteArray(16).also { buf ->
-                val v = seg.segmentIndex.toLong()
-                for (i in 0..7) buf[15 - i] = ((v ushr (i * 8)) and 0xFF).toByte()
-            }
-        }
-        val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
-        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(keyBytes, "AES"), IvParameterSpec(ivBytes))
-        return cipher.doFinal(encryptedOrPlain)
+        throw IllegalStateException("AES key failed (host=$host): ${lastError?.message}", lastError)
     }
 }
