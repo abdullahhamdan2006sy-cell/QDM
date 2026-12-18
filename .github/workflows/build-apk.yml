@@ -21,11 +21,41 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Gradle
+      - name: Setup Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Resolve Gradle runner & debug keystore
+        run: |
+          if [ -f ./gradlew ] && [ -f ./gradle/wrapper/gradle-wrapper.jar ]; then
+            chmod +x ./gradlew
+            echo "GRADLE_CMD=./gradlew" >> "$GITHUB_ENV"
+          else
+            echo "gradlew missing in repo; using system gradle from setup-gradle"
+            echo "GRADLE_CMD=gradle" >> "$GITHUB_ENV"
+          fi
+
+          if [ ! -f ./debug.keystore ]; then
+            if [ -f ./debug.keystore.base64 ]; then
+              tr -d '\r\n' < ./debug.keystore.base64 | base64 -d > ./debug.keystore
+              echo "Decoded debug.keystore from debug.keystore.base64"
+            else
+              keytool -genkeypair -v \
+                -keystore ./debug.keystore \
+                -storepass android \
+                -alias androiddebugkey \
+                -keypass android \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+              echo "Generated temporary debug.keystore"
+            fi
+          fi
 
       - name: Run Unit Tests
-        run: ./gradlew :app:testDebugUnitTest --no-daemon
+        run: $GRADLE_CMD :app:testDebugUnitTest --no-daemon
 
       - name: Build Debug/Release APK
         env:
@@ -39,10 +69,10 @@ jobs:
             export KEYSTORE_PATH="$RUNNER_TEMP/qdm-upload.jks"
             export STORE_PASSWORD="$KEYSTORE_PASSWORD"
             export KEY_PASSWORD="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
-            ./gradlew :app:assembleRelease --no-daemon
+            $GRADLE_CMD :app:assembleRelease --no-daemon
             cp app/build/outputs/apk/release/*.apk QDM-v1.0.0.apk
           else
-            ./gradlew :app:assembleDebug --no-daemon
+            $GRADLE_CMD :app:assembleDebug --no-daemon
             cp app/build/outputs/apk/debug/*.apk QDM-v1.0.0.apk
           fi
           ls -lh QDM-v1.0.0.apk
