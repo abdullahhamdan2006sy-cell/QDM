@@ -34,6 +34,7 @@ data class StreamUiState(
     val url: String = "",
     val ip: String = "",
     val port: Int = 8080,
+    val preBufferPercent: Int = 10,
     val isHotspot: Boolean = false,
     val title: String = "",
     val taskId: Long = -1L,
@@ -70,6 +71,9 @@ class LocalStreamService : Service() {
                 val title = intent.getStringExtra(EXTRA_TITLE).orEmpty()
                 val isLive = intent.getBooleanExtra(EXTRA_IS_LIVE, false)
                 val preferHotspot = intent.getBooleanExtra(EXTRA_PREFER_HOTSPOT, false)
+                val preferredPort = intent.getIntExtra(EXTRA_PORT, 8080)
+                val preBufferPct = intent.getIntExtra(EXTRA_PREBUFFER_PCT, 10)
+                val keepAlive = intent.getBooleanExtra(EXTRA_KEEP_ALIVE, true)
 
                 val initialNotif = buildNotif(getString(R.string.stream_preparing_server))
                 runCatching {
@@ -85,7 +89,7 @@ class LocalStreamService : Service() {
                     }
                 }
 
-                startStream(taskId, filePath, title, isLive, preferHotspot)
+                startStream(taskId, filePath, title, isLive, preferHotspot, preferredPort, preBufferPct, keepAlive)
             }
         }
         return START_NOT_STICKY
@@ -96,7 +100,10 @@ class LocalStreamService : Service() {
         filePath: String,
         title: String,
         isLive: Boolean,
-        preferHotspot: Boolean
+        preferHotspot: Boolean,
+        preferredPort: Int,
+        preBufferPct: Int,
+        keepAlive: Boolean
     ) {
         scope.launch {
             val app = application as QdmApp
@@ -115,11 +122,15 @@ class LocalStreamService : Service() {
                 val srv = server ?: LocalStreamServer(applicationContext, app.database.qdmDao(), app.logger).also {
                     server = it
                 }
+                val isHotspot = ep.isHotspot || preferHotspot
                 srv.activeTaskId = taskId
                 srv.activeFile = filePath.takeIf { it.isNotBlank() }?.let { File(it) }
                 srv.activeTitle = title.ifBlank { "QDM Stream" }
                 srv.activeIsLive = isLive
-                val boundPort = srv.start(8080)
+                srv.activeIsHotspot = isHotspot
+                srv.preBufferPercent = preBufferPct.coerceIn(1, 25)
+                srv.keepAliveEnabled = keepAlive
+                val boundPort = srv.start(preferredPort)
                 val fullUrl = "http://${ep.ip}:$boundPort/s/${srv.token}"
 
                 _state.value = StreamUiState(
@@ -127,7 +138,8 @@ class LocalStreamService : Service() {
                     url = fullUrl,
                     ip = ep.ip,
                     port = boundPort,
-                    isHotspot = ep.isHotspot || preferHotspot,
+                    preBufferPercent = srv.preBufferPercent,
+                    isHotspot = isHotspot,
                     title = srv.activeTitle,
                     taskId = taskId,
                     error = null
@@ -150,8 +162,7 @@ class LocalStreamService : Service() {
         idleJob = scope.launch {
             while (isActive && srv.isRunning) {
                 delay(30_000L)
-                // Auto-release after 10 minutes of idle
-                if (System.currentTimeMillis() - srv.lastActivityMs > 10 * 60_000L) {
+                if (System.currentTimeMillis() - srv.lastActivityMs > 15 * 60_000L) {
                     stopStream()
                     stopSelf()
                     break
@@ -201,7 +212,7 @@ class LocalStreamService : Service() {
         runCatching {
             wakeLock = getSystemService(PowerManager::class.java)
                 ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "QDM::StreamWakeLock")
-                ?.apply { setReferenceCounted(false); acquire(2 * 60 * 60 * 1000L) }
+                ?.apply { setReferenceCounted(false); acquire(3 * 60 * 60 * 1000L) }
         }
         runCatching {
             val wm = applicationContext.getSystemService(WifiManager::class.java)
@@ -229,6 +240,9 @@ class LocalStreamService : Service() {
         const val EXTRA_TITLE = "title"
         const val EXTRA_IS_LIVE = "is_live"
         const val EXTRA_PREFER_HOTSPOT = "prefer_hotspot"
+        const val EXTRA_PORT = "port"
+        const val EXTRA_PREBUFFER_PCT = "prebuffer_pct"
+        const val EXTRA_KEEP_ALIVE = "keep_alive"
 
         private val _state = MutableStateFlow(StreamUiState())
         val state: StateFlow<StreamUiState> = _state.asStateFlow()
@@ -239,7 +253,10 @@ class LocalStreamService : Service() {
             filePath: String,
             title: String,
             isLive: Boolean,
-            preferHotspot: Boolean = false
+            preferHotspot: Boolean = false,
+            port: Int = 8080,
+            preBufferPercent: Int = 10,
+            keepAlive: Boolean = true
         ) {
             val intent = Intent(context, LocalStreamService::class.java).apply {
                 action = ACTION_START
@@ -248,6 +265,9 @@ class LocalStreamService : Service() {
                 putExtra(EXTRA_TITLE, title)
                 putExtra(EXTRA_IS_LIVE, isLive)
                 putExtra(EXTRA_PREFER_HOTSPOT, preferHotspot)
+                putExtra(EXTRA_PORT, port)
+                putExtra(EXTRA_PREBUFFER_PCT, preBufferPercent)
+                putExtra(EXTRA_KEEP_ALIVE, keepAlive)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)

@@ -80,11 +80,14 @@ class MainActivity : AppCompatActivity() {
         handleIntentIfNeeded(intent)
 
         setContent {
-            QdmTheme {
+            val settings by viewModel.settings.collectAsStateWithLifecycle()
+            QdmTheme(
+                accent = settings.themeAccent,
+                liquidGlassEnabled = settings.liquidGlassEnabled
+            ) {
                 val tasks by viewModel.tasks.collectAsStateWithLifecycle()
                 val logs by viewModel.logs.collectAsStateWithLifecycle()
                 val liveProgress by viewModel.liveProgress.collectAsStateWithLifecycle()
-                val settings by viewModel.settings.collectAsStateWithLifecycle()
                 val captureState by viewModel.captureDialog.collectAsStateWithLifecycle()
                 val formatState by viewModel.formatPicker.collectAsStateWithLifecycle()
                 val selectedTaskId by viewModel.selectedTaskId.collectAsStateWithLifecycle()
@@ -128,7 +131,7 @@ class MainActivity : AppCompatActivity() {
                                             QdmTab.SETTINGS -> stringResource(R.string.nav_settings)
                                         },
                                         style = MaterialTheme.typography.titleLarge,
-                                        color = EmeraldPrimary
+                                        color = MaterialTheme.colorScheme.primary
                                     )
                                 },
                                 colors = TopAppBarDefaults.topAppBarColors(containerColor = ObsidianBg)
@@ -205,6 +208,8 @@ class MainActivity : AppCompatActivity() {
                                     settings = settings,
                                     onToggleSafeSearch = { v -> viewModel.updateSettings { it.copy(safeSearchEnabled = v) } },
                                     onToggleAdBlock = { v -> viewModel.updateSettings { it.copy(adBlockEnabled = v) } },
+                                    onAddBookmark = { t, u -> viewModel.addBookmark(t, u) },
+                                    onRemoveBookmark = { u -> viewModel.removeBookmark(u) },
                                     onCaptureMedia = { req -> viewModel.submitCaptureRequest(req) }
                                 )
                                 QdmTab.SETTINGS -> SettingsScreen(
@@ -212,6 +217,7 @@ class MainActivity : AppCompatActivity() {
                                     logs = logs,
                                     onLanguageSelected = { viewModel.setLanguage(it) },
                                     onUpdateSettings = { viewModel.updateSettings(it) },
+                                    onResetSettings = { viewModel.resetAllSettings() },
                                     onClearLogs = { viewModel.clearLogs() },
                                     onExportLogs = { viewModel.exportLogs(it) },
                                     onFormatAllLogs = { viewModel.formatAllLogsText() }
@@ -294,9 +300,13 @@ class MainActivity : AppCompatActivity() {
                         onDismiss = { viewModel.selectTask(null) },
                         onWatchNow = { launchPlayer(selectedTask) },
                         onStreamToLaptop = { viewModel.openStreamSheet(selectedTask) },
+                        onRetry = { viewModel.retryTask(selectedTask.id) },
                         onRefreshLink = {
                             viewModel.armRefreshLink(selectedTask.id)
                             Toast.makeText(this@MainActivity, getString(R.string.details_refresh_armed), Toast.LENGTH_LONG).show()
+                        },
+                        onEditLinkAndHeaders = { newUrl, headers, retryNow ->
+                            viewModel.updateLinkAndHeaders(selectedTask.id, newUrl, headers, retryNow)
                         },
                         onConvertFormat = { ext -> viewModel.convertTaskFormat(selectedTask.id, ext) },
                         onOpenExternally = { openExternally(selectedTask) },

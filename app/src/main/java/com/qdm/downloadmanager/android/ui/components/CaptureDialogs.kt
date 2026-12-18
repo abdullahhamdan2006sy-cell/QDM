@@ -168,6 +168,22 @@ fun CaptureDownloadDialog(
                         modifier = Modifier.fillMaxWidth().testTag("capture_filename_input")
                     )
 
+                    if (!probed?.probeError.isNullOrBlank()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(com.qdm.downloadmanager.android.ui.theme.CoralContainer, RoundedCornerShape(10.dp))
+                                .border(1.dp, com.qdm.downloadmanager.android.ui.theme.CoralError.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                                .padding(10.dp)
+                        ) {
+                            Text(
+                                text = probed!!.probeError!!,
+                                color = com.qdm.downloadmanager.android.ui.theme.CoralError,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+
                     // Detected metadata badges
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(

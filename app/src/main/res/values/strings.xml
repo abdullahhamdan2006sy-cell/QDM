@@ -147,7 +147,52 @@
     <string name="settings_notifications">Allow Notifications</string>
     <string name="settings_error_log">Error Log / Diagnostics</string>
     <string name="settings_log_exported">Log exported to %1$s</string>
-    <string name="settings_about">QDM v1.0.0 • arm64-v8a • Side-by-side build</string>
+    <string name="settings_about">QDM v1.1.0 • com.qdm.downloadmanager.android</string>
+
+    <!-- v1.1.0 New Strings -->
+    <string name="status_connecting">Connecting…</string>
+    <string name="card_threads_active">%1$d threads</string>
+    <string name="action_edit_url_headers">Edit URL / Headers</string>
+    <string name="edit_url_headers_title">Edit URL &amp; HTTP Headers</string>
+    <string name="edit_headers_hint">Headers (one per line: Key: Value)</string>
+    <string name="action_save_and_retry">Save &amp; Retry</string>
+    <string name="action_forward">Forward</string>
+    <string name="action_stop">Stop</string>
+    <string name="browser_home">Home</string>
+    <string name="browser_bookmarks">Bookmarks</string>
+    <string name="browser_add_bookmark">Add Bookmark</string>
+    <string name="browser_grabber">Media Grabber</string>
+    <string name="browser_media_found">%1$d media found</string>
+    <string name="settings_wifi_only">Download on Wi-Fi only</string>
+    <string name="settings_force_single_stream">Force single-stream fallback</string>
+    <string name="settings_storage_location">Storage folder</string>
+    <string name="settings_section_streaming">Streaming &amp; Casting</string>
+    <string name="settings_stream_port">LAN server port (1024–65535)</string>
+    <string name="settings_prebuffer_pct">Pre-buffer threshold</string>
+    <string name="settings_stream_keep_alive">HTTP Keep-Alive connections</string>
+    <string name="settings_keep_awake_cast">Keep screen awake while casting</string>
+    <string name="settings_section_player">Video Player</string>
+    <string name="settings_default_speed">Default playback speed</string>
+    <string name="settings_default_boost">Default volume boost</string>
+    <string name="settings_default_aspect">Default aspect ratio</string>
+    <string name="settings_auto_resume_playback">Auto-resume last position</string>
+    <string name="settings_burned_in_autoscale">Auto-scale for burned-in subtitles</string>
+    <string name="settings_subtitle_size">Subtitle font size</string>
+    <string name="settings_subtitle_encoding">Subtitle encoding</string>
+    <string name="settings_subtitle_bg_opacity">Subtitle background opacity</string>
+    <string name="settings_section_appearance">Appearance &amp; Language</string>
+    <string name="settings_theme_accent">Theme accent</string>
+    <string name="accent_indigo_violet">Indigo / Violet</string>
+    <string name="accent_emerald_cyan">Emerald / Cyan</string>
+    <string name="accent_electric_blue">Electric Blue</string>
+    <string name="settings_liquid_glass">Soft Liquid Glass surfaces</string>
+    <string name="settings_section_browser_storage">Browser &amp; Storage</string>
+    <string name="settings_search_engine">Default search engine</string>
+    <string name="settings_clear_browser">Clear WebView Cache &amp; Cookies</string>
+    <string name="settings_browser_cleared">Browser cache and cookies cleared</string>
+    <string name="settings_reset_all">Reset Settings</string>
+    <string name="settings_reset_confirm_body">Restore all QDM preferences back to their default values? Your downloads will not be deleted.</string>
+    <string name="settings_reset_done">Settings restored to defaults</string>
 
     <!-- Notifications -->
     <string name="notif_channel_downloads">Active Downloads</string>

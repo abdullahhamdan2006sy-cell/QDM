@@ -1,5 +1,6 @@
 package com.qdm.downloadmanager.android.ui.screens
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudDownload
@@ -41,8 +43,10 @@ import com.qdm.downloadmanager.android.data.model.DownloadStatus
 import com.qdm.downloadmanager.android.data.model.LiveProgress
 import com.qdm.downloadmanager.android.ui.DownloadsFilterTab
 import com.qdm.downloadmanager.android.ui.components.DownloadCard
-import com.qdm.downloadmanager.android.ui.theme.EmeraldContainer
-import com.qdm.downloadmanager.android.ui.theme.EmeraldPrimary
+import com.qdm.downloadmanager.android.ui.theme.GlassCardFill
+import com.qdm.downloadmanager.android.ui.theme.IndigoBright
+import com.qdm.downloadmanager.android.ui.theme.IndigoContainer
+import com.qdm.downloadmanager.android.ui.theme.LocalLiquidGlass
 import com.qdm.downloadmanager.android.ui.theme.ObsidianBorder
 import com.qdm.downloadmanager.android.ui.theme.ObsidianSurface
 import com.qdm.downloadmanager.android.ui.theme.TextMuted
@@ -59,6 +63,7 @@ fun DownloadsScreen(
     onRefreshLink: (DownloadTaskEntity) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val glassOn = LocalLiquidGlass.current
     var query by remember { mutableStateOf("") }
     var activeTab by remember { mutableStateOf(DownloadsFilterTab.ALL) }
 
@@ -90,11 +95,11 @@ fun DownloadsScreen(
             placeholder = { Text(stringResource(R.string.search_downloads_hint)) },
             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = TextSecondary) },
             singleLine = true,
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(18.dp),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = ObsidianSurface,
-                unfocusedContainerColor = ObsidianSurface,
-                focusedBorderColor = EmeraldPrimary,
+                focusedContainerColor = if (glassOn) GlassCardFill else ObsidianSurface,
+                unfocusedContainerColor = if (glassOn) GlassCardFill else ObsidianSurface,
+                focusedBorderColor = MaterialTheme.colorScheme.primary,
                 unfocusedBorderColor = ObsidianBorder
             ),
             modifier = Modifier
@@ -105,7 +110,9 @@ fun DownloadsScreen(
         Spacer(Modifier.height(10.dp))
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             val tabs = listOf(
@@ -120,8 +127,8 @@ fun DownloadsScreen(
                     onClick = { activeTab = tab },
                     label = { Text(stringResource(labelRes), maxLines = 1) },
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = EmeraldContainer,
-                        selectedLabelColor = EmeraldPrimary
+                        selectedContainerColor = IndigoContainer,
+                        selectedLabelColor = IndigoBright
                     ),
                     modifier = Modifier.testTag("filter_tab_${tab.name.lowercase()}")
                 )
@@ -143,7 +150,7 @@ fun DownloadsScreen(
                     Icon(
                         imageVector = Icons.Default.CloudDownload,
                         contentDescription = null,
-                        tint = EmeraldPrimary.copy(alpha = 0.7f),
+                        tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.78f),
                         modifier = Modifier.size(64.dp)
                     )
                     Text(
@@ -162,7 +169,7 @@ fun DownloadsScreen(
         } else {
             LazyColumn(
                 contentPadding = PaddingValues(bottom = 96.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
                 items(filtered, key = { it.id }) { task ->

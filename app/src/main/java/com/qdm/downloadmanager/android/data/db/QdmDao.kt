@@ -9,7 +9,6 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface QdmDao {
-    // Tasks
     @Query("SELECT * FROM download_tasks ORDER BY createdAt DESC")
     fun observeAllTasks(): Flow<List<DownloadTaskEntity>>
 
@@ -34,8 +33,8 @@ interface QdmDao {
     @Query("DELETE FROM download_tasks WHERE id = :id")
     suspend fun deleteTaskById(id: Long)
 
-    @Query("UPDATE download_tasks SET status = :status, updatedAt = :now WHERE id = :id")
-    suspend fun updateStatus(id: Long, status: String, now: Long = System.currentTimeMillis())
+    @Query("UPDATE download_tasks SET status = :status, threads = :activeThreads, updatedAt = :now WHERE id = :id")
+    suspend fun updateStatus(id: Long, status: String, activeThreads: Int = 0, now: Long = System.currentTimeMillis())
 
     @Query("""
         UPDATE download_tasks
@@ -45,6 +44,7 @@ interface QdmDao {
             etaSeconds = :eta,
             completedSegments = :completedSegs,
             totalSegments = :totalSegs,
+            threads = :activeThreads,
             isEstimatedTotal = :isEstimated,
             updatedAt = :now
         WHERE id = :id
@@ -58,16 +58,27 @@ interface QdmDao {
         completedSegs: Int,
         totalSegs: Int,
         isEstimated: Boolean,
+        activeThreads: Int = 0,
         now: Long = System.currentTimeMillis()
     )
 
     @Query("UPDATE download_tasks SET lastPlaybackPositionMs = :posMs, updatedAt = :now WHERE id = :id")
     suspend fun updatePlaybackPosition(id: Long, posMs: Long, now: Long = System.currentTimeMillis())
 
+    @Query("UPDATE download_tasks SET lastPlaybackPositionMs = :posMs, playbackSpeed = :speed, subtitleOffsetMs = :subOffsetMs, subtitleSizeSp = :subSizeSp, updatedAt = :now WHERE id = :id")
+    suspend fun updatePlaybackContext(
+        id: Long,
+        posMs: Long,
+        speed: Float,
+        subOffsetMs: Long,
+        subSizeSp: Int,
+        now: Long = System.currentTimeMillis()
+    )
+
     @Query("UPDATE download_tasks SET currentPlaybackSegment = :segmentIndex WHERE id = :id")
     suspend fun updatePlaybackSegment(id: Long, segmentIndex: Int)
 
-    @Query("UPDATE download_tasks SET waitingForRefresh = :waiting, status = :status, updatedAt = :now WHERE id = :id")
+    @Query("UPDATE download_tasks SET waitingForRefresh = :waiting, status = :status, threads = 0, speedBytesPerSec = 0, etaSeconds = -1, updatedAt = :now WHERE id = :id")
     suspend fun setWaitingForRefresh(id: Long, waiting: Boolean, status: String, now: Long = System.currentTimeMillis())
 
     @Query("""
@@ -77,6 +88,9 @@ interface QdmDao {
             waitingForRefresh = 0,
             lastError = NULL,
             retries = 0,
+            threads = 0,
+            speedBytesPerSec = 0,
+            etaSeconds = -1,
             status = :status,
             updatedAt = :now
         WHERE id = :id
@@ -89,7 +103,7 @@ interface QdmDao {
         now: Long = System.currentTimeMillis()
     )
 
-    @Query("UPDATE download_tasks SET lastError = :error, ffmpegStderr = :stderr, status = :status, retries = :retries, updatedAt = :now WHERE id = :id")
+    @Query("UPDATE download_tasks SET lastError = :error, ffmpegStderr = :stderr, status = :status, retries = :retries, threads = 0, speedBytesPerSec = 0, etaSeconds = -1, updatedAt = :now WHERE id = :id")
     suspend fun recordTaskError(
         id: Long,
         error: String?,
@@ -99,12 +113,20 @@ interface QdmDao {
         now: Long = System.currentTimeMillis()
     )
 
-    @Query("UPDATE download_tasks SET filePath = :filePath, targetContainer = :container, status = :status, updatedAt = :now WHERE id = :id")
+    @Query("UPDATE download_tasks SET filePath = :filePath, targetContainer = :container, status = :status, threads = 0, speedBytesPerSec = 0, etaSeconds = 0, updatedAt = :now WHERE id = :id")
     suspend fun updateOutputFile(
         id: Long,
         filePath: String,
         container: String,
         status: String,
+        now: Long = System.currentTimeMillis()
+    )
+
+    @Query("UPDATE download_tasks SET mediaStoreUri = :uri, filePath = :filePath, updatedAt = :now WHERE id = :id")
+    suspend fun updateStorageTarget(
+        id: Long,
+        uri: String?,
+        filePath: String,
         now: Long = System.currentTimeMillis()
     )
 

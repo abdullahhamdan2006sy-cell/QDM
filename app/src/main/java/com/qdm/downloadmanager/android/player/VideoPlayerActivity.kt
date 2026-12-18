@@ -366,9 +366,16 @@ private fun QdmPlayerScreen(
     var gestureProgress by remember { mutableFloatStateOf(0f) }
     var brightness by remember { mutableFloatStateOf(0.75f) }
 
-    // Load burned-in preference
+    // Load full player defaults from QdmSettings
     LaunchedEffect(Unit) {
-        burnedInAutoScale = app.preferences.settingsFlow.first().burnedInAutoScale
+        val prefs = app.preferences.settingsFlow.first()
+        burnedInAutoScale = prefs.burnedInAutoScale
+        speed = prefs.defaultPlaybackSpeed
+        volumeBoostPct = prefs.defaultVolumeBoost
+        aspectMode = prefs.defaultAspectRatio
+        if (!prefs.autoResumePlayback) {
+            currentPosMs = 0L
+        }
     }
 
     val subPickerLauncher = rememberLauncherForActivityResult(

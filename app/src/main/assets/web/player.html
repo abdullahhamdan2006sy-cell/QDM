@@ -1,137 +1,239 @@
 <!DOCTYPE html>
-<html lang="ar" dir="rtl">
+<html lang="en">
 <head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
-<title>QDM Liquid Glass Player</title>
-<script src="/assets/hls.min.js"></script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>__TITLE__ — QDM Player</title>
 <style>
+  :root {
+    --glass-bg: rgba(14, 22, 38, 0.36);
+    --glass-border: rgba(255, 255, 255, 0.14);
+    --glass-shadow: 0 8px 32px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    --indigo: #818cf8;
+    --violet: #a78bfa;
+    --emerald: #34d399;
+    --amber: #f59e0b;
+    --coral: #f87171;
+    --sub-size: 20px;
+    --sub-color: #ffffff;
+    --sub-bg-alpha: 0.62;
+  }
+
   * {
     box-sizing: border-box;
     -webkit-tap-highlight-color: transparent;
     user-select: none;
+    -webkit-user-select: none;
     outline: none;
   }
+
   html, body {
     margin: 0;
     padding: 0;
     width: 100%;
     height: 100%;
     overflow: hidden;
-    background: #050a14;
+    background: #000;
     color: #f1f5f9;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "IBM Plex Sans Arabic", sans-serif;
-    touch-action: none;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "IBM Plex Sans Arabic", sans-serif;
   }
+
   #stage {
     position: relative;
-    width: 100vw;
-    height: 100vh;
+    width: 100%;
+    height: 100%;
     background: #000;
     overflow: hidden;
+    touch-action: none;
   }
+
   video {
     width: 100%;
     height: 100%;
-    object-fit: contain;
-    background: #000;
     display: block;
-    transition: transform 0.2s ease;
+    background: #000;
+    object-fit: contain;
+    transition: filter 0.1s linear;
   }
-  #brightnessOverlay {
+
+  #gestureLayer {
     position: absolute;
     inset: 0;
-    background: #000;
-    opacity: 0;
-    pointer-events: none;
-    z-index: 4;
+    z-index: 5;
+    touch-action: none;
   }
-  /* Soft iOS-style Liquid Glass Pills — NO grainy noise, NO heavy bottom slabs */
+
+  /* Soft Liquid Glass Pill */
   .glass {
     background: rgba(14, 22, 38, 0.36);
     backdrop-filter: blur(26px) saturate(180%);
     -webkit-backdrop-filter: blur(26px) saturate(180%);
     border: 1px solid rgba(255, 255, 255, 0.14);
-    box-shadow: 0 10px 32px rgba(0, 0, 0, 0.34);
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.12);
     border-radius: 999px;
   }
-  .controls {
+
+  .glass-panel {
+    background: rgba(14, 22, 38, 0.56);
+    backdrop-filter: blur(26px) saturate(180%);
+    -webkit-backdrop-filter: blur(26px) saturate(180%);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    border-radius: 20px;
+  }
+
+  #hud {
     position: absolute;
     inset: 0;
     z-index: 10;
     pointer-events: none;
-    opacity: 0;
-    transition: opacity 0.2s ease;
-  }
-  .controls.visible {
     opacity: 1;
+    transition: opacity 0.24s ease;
   }
-  .controls .pill-group, .controls .center-controls, .controls .bottom-bar {
+
+  #hud.hidden {
+    opacity: 0;
+  }
+
+  #hud .interactive {
     pointer-events: auto;
   }
-  .top-row {
+
+  #hud.hidden .interactive {
+    pointer-events: none;
+  }
+
+  /* Top Floating Pills */
+  .top-left {
     position: absolute;
     top: 16px;
     left: 16px;
-    right: 16px;
+    max-width: min(56vw, 560px);
+    padding: 8px 14px;
     display: flex;
-    justify-content: space-between;
     align-items: center;
-    gap: 12px;
-    direction: ltr;
+    gap: 10px;
   }
-  .pill-group {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    padding: 6px 12px;
-    min-height: 42px;
-    max-width: 60%;
+
+  .qdm-badge {
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    background: linear-gradient(135deg, #6366f1, #8b5cf6);
+    color: #fff;
+    flex-shrink: 0;
   }
-  .title-text {
+
+  .title-col {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  #videoTitle {
     font-size: 13px;
     font-weight: 600;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    direction: auto;
   }
-  .badge {
+
+  .meta-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    color: rgba(241, 245, 249, 0.85);
+  }
+
+  .live-chip {
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    padding: 3px 9px;
-    border-radius: 999px;
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.3px;
-    font-variant-numeric: tabular-nums;
+    color: var(--emerald);
+    font-weight: 600;
   }
-  .badge-live { background: #2563EB; color: #fff; }
-  .badge-live::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #34D399; }
-  .badge-net { background: rgba(52,211,153,0.18); color: #34D399; border: 1px solid rgba(52,211,153,0.35); }
-  .badge-bat { background: rgba(255,255,255,0.10); color: #f8fafc; }
-  .badge-bat.low { background: rgba(248,113,113,0.28); color: #fecaca; border: 1px solid rgba(248,113,113,0.6); }
+
+  .live-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--emerald);
+    box-shadow: 0 0 8px var(--emerald);
+  }
+
+  .mode-chip {
+    padding: 1px 7px;
+    border-radius: 999px;
+    border: 1px solid rgba(255,255,255,0.16);
+    color: #c7d2fe;
+    font-size: 10px;
+    font-weight: 600;
+  }
+
+  .top-right {
+    position: absolute;
+    top: 16px;
+    right: 16px;
+    padding: 5px 8px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .battery-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    padding: 4px 9px;
+    border-radius: 999px;
+    color: var(--emerald);
+  }
+
+  .battery-pill.low {
+    color: var(--coral);
+    animation: pulseWarn 1.2s infinite;
+  }
+
+  @keyframes pulseWarn {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.45; }
+  }
 
   button.icon-btn {
     background: transparent;
     border: none;
-    color: #f1f5f9;
-    min-width: 34px;
-    min-height: 34px;
+    color: #f8fafc;
+    min-width: 36px;
+    height: 36px;
+    padding: 0 9px;
     border-radius: 999px;
     cursor: pointer;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: 13px;
+    gap: 5px;
+    font-size: 12px;
     font-weight: 600;
-    padding: 0 8px;
-    transition: background 0.15s ease;
+    transition: background 0.16s ease, transform 0.1s ease;
   }
-  button.icon-btn:hover { background: rgba(255,255,255,0.12); }
-  button.icon-btn.active { background: rgba(52,211,153,0.24); color: #34D399; }
 
+  button.icon-btn:hover {
+    background: rgba(255, 255, 255, 0.14);
+  }
+
+  button.icon-btn:active {
+    transform: scale(0.94);
+  }
+
+  /* Center Transport Buttons */
   .center-controls {
     position: absolute;
     top: 50%;
@@ -140,53 +242,57 @@
     display: flex;
     align-items: center;
     gap: 22px;
-    direction: ltr;
   }
+
   .center-btn {
     width: 56px;
     height: 56px;
-    border-radius: 50%;
+    border: none;
+    color: #fff;
+    cursor: pointer;
     display: flex;
     align-items: center;
     justify-content: center;
-    cursor: pointer;
-    color: #fff;
-    font-size: 15px;
+    font-size: 14px;
     font-weight: 700;
-    border: 1px solid rgba(255,255,255,0.18);
-  }
-  .center-btn.play {
-    width: 72px;
-    height: 72px;
-    background: rgba(52, 211, 153, 0.85);
-    color: #042218;
-    font-size: 24px;
-    border: none;
+    transition: transform 0.12s ease, background 0.16s ease;
   }
 
-  .bottom-bar {
+  .center-btn.primary {
+    width: 72px;
+    height: 72px;
+  }
+
+  .center-btn:active {
+    transform: scale(0.92);
+  }
+
+  /* Ultra-slim floating seek strip (no dark bottom slab!) */
+  .bottom-dock {
     position: absolute;
-    bottom: 18px;
     left: 16px;
     right: 16px;
+    bottom: 16px;
     display: flex;
     flex-direction: column;
     gap: 10px;
-    direction: ltr;
   }
-  .seek-pill {
+
+  .seek-row {
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 10px 16px;
+    gap: 10px;
+    padding: 6px 12px;
   }
+
   .time-lbl {
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     font-size: 11px;
     font-variant-numeric: tabular-nums;
-    min-width: 54px;
+    color: #e2e8f0;
+    min-width: 52px;
     text-align: center;
   }
+
   .seek-track-wrap {
     position: relative;
     flex: 1;
@@ -195,685 +301,1087 @@
     align-items: center;
     cursor: pointer;
   }
-  .seek-bg, .seek-buf, .seek-fg {
-    position: absolute;
-    left: 0;
+
+  .seek-track {
+    position: relative;
+    width: 100%;
     height: 4px;
     border-radius: 999px;
-    pointer-events: none;
+    background: rgba(255, 255, 255, 0.22);
+    overflow: hidden;
   }
-  .seek-bg { width: 100%; background: rgba(255,255,255,0.18); }
-  .seek-buf { background: rgba(52,211,153,0.42); width: 0%; }
-  .seek-fg { background: #34D399; width: 0%; }
+
+  .seek-buffer {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 0%;
+    background: rgba(52, 211, 153, 0.45);
+  }
+
+  .seek-fill {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 0%;
+    background: linear-gradient(90deg, #818cf8, #34d399);
+  }
+
   .seek-thumb {
     position: absolute;
-    width: 12px;
-    height: 12px;
+    top: 50%;
+    left: 0%;
+    width: 13px;
+    height: 13px;
+    margin-left: -6.5px;
+    margin-top: -6.5px;
     border-radius: 50%;
-    background: #34D399;
-    transform: translateX(-50%);
-    box-shadow: 0 0 12px rgba(52,211,153,0.7);
-    pointer-events: none;
+    background: #fff;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
   }
-  #hoverTip {
+
+  #seekTooltip {
     position: absolute;
     bottom: 24px;
     transform: translateX(-50%);
     padding: 3px 8px;
     font-size: 11px;
-    font-family: ui-monospace, monospace;
+    font-variant-numeric: tabular-nums;
     border-radius: 8px;
-    background: rgba(9, 19, 38, 0.9);
-    border: 1px solid rgba(255,255,255,0.18);
-    display: none;
-    pointer-events: none;
-  }
-
-  /* Strict 10% Pre-Buffer Overlay */
-  #prebuffer {
-    position: absolute;
-    inset: 0;
-    z-index: 25;
-    background: rgba(9, 19, 38, 0.86);
-    backdrop-filter: blur(22px);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 14px;
-  }
-  #prebuffer.hidden { display: none; }
-  .pb-bar {
-    width: min(320px, 78vw);
-    height: 7px;
-    background: rgba(255,255,255,0.14);
-    border-radius: 999px;
-    overflow: hidden;
-  }
-  .pb-fill {
-    height: 100%;
-    width: 0%;
-    background: linear-gradient(90deg, #2563EB, #34D399);
-    transition: width 0.2s ease;
-  }
-  .primary-btn {
-    padding: 9px 18px;
-    border-radius: 999px;
-    border: none;
-    background: #34D399;
-    color: #042218;
-    font-weight: 700;
-    font-size: 13px;
-    cursor: pointer;
-  }
-
-  /* Drawers (Settings & Explorer) */
-  .drawer {
-    position: absolute;
-    top: 70px;
-    right: 16px;
-    width: min(360px, calc(100vw - 32px));
-    max-height: calc(100vh - 140px);
-    overflow-y: auto;
-    border-radius: 22px;
-    padding: 16px;
-    z-index: 20;
-    display: none;
-    direction: ltr;
-  }
-  .drawer.open { display: block; }
-  .drawer h3 { margin: 0 0 12px; font-size: 15px; display: flex; justify-content: space-between; align-items: center; }
-  .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 10px 0; font-size: 13px; }
-  .eq-group { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-  .chip {
-    padding: 5px 10px;
-    border-radius: 999px;
+    background: rgba(14, 22, 38, 0.85);
     border: 1px solid rgba(255,255,255,0.16);
-    background: rgba(255,255,255,0.06);
-    color: #e2e8f0;
-    font-size: 11px;
+    display: none;
+    white-space: nowrap;
+  }
+
+  .bottom-pills-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .pill-group {
+    padding: 4px 8px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .vol-wrap {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 6px;
+  }
+
+  input[type="range"].slim-range {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 82px;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(255,255,255,0.24);
     cursor: pointer;
   }
-  .chip.active { background: #34D399; color: #042218; border-color: #34D399; font-weight: 700; }
-  .file-item {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 9px 10px;
-    border-radius: 12px;
-    margin-bottom: 6px;
-    background: rgba(255,255,255,0.05);
-    font-size: 12px;
-    gap: 8px;
+
+  input[type="range"].slim-range::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background: #34d399;
+    cursor: pointer;
   }
-  .file-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: auto; cursor: pointer; }
-  #subtitleBox {
+
+  /* Gesture OSD Toast */
+  #osd {
     position: absolute;
-    left: 8%;
-    right: 8%;
-    bottom: 96px;
-    z-index: 8;
-    text-align: center;
-    color: #fff;
-    font-size: 22px;
-    font-weight: 600;
-    text-shadow: 0 2px 10px rgba(0,0,0,0.95);
-    pointer-events: none;
-    direction: rtl;
-    transition: bottom 0.2s ease;
-  }
-  #hudPill {
-    position: absolute;
-    top: 50%;
+    top: 22%;
     left: 50%;
-    transform: translate(-50%, -140%);
-    padding: 8px 18px;
+    transform: translateX(-50%);
+    padding: 10px 18px;
     font-size: 14px;
     font-weight: 700;
-    font-family: ui-monospace, monospace;
-    z-index: 15;
-    display: none;
+    font-variant-numeric: tabular-nums;
+    z-index: 25;
     pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.16s ease;
   }
+
+  #osd.show { opacity: 1; }
+
+  /* Subtitle Layer */
+  #subBox {
+    position: absolute;
+    left: 50%;
+    bottom: 108px;
+    transform: translateX(-50%);
+    max-width: 86vw;
+    text-align: center;
+    z-index: 8;
+    pointer-events: none;
+    font-size: var(--sub-size);
+    color: var(--sub-color);
+    font-weight: 600;
+    line-height: 1.42;
+    padding: 4px 14px;
+    border-radius: 10px;
+    background: rgba(0, 0, 0, var(--sub-bg-alpha));
+    text-shadow: 0 2px 6px rgba(0,0,0,0.85);
+    display: none;
+    white-space: pre-wrap;
+    direction: auto;
+  }
+
+  /* Side Drawers (Settings & Explorer) */
+  .drawer {
+    position: absolute;
+    top: 16px;
+    right: 16px;
+    bottom: 16px;
+    width: min(370px, calc(100vw - 32px));
+    z-index: 30;
+    display: none;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .drawer.open { display: flex; }
+
+  .drawer-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 16px;
+    border-bottom: 1px solid rgba(255,255,255,0.12);
+    font-weight: 700;
+    font-size: 14px;
+  }
+
+  .drawer-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .drawer-section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .sec-label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--indigo);
+    font-weight: 700;
+  }
+
+  .chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .chip {
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.12);
+    color: #e2e8f0;
+    padding: 6px 11px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .chip.active {
+    background: rgba(99, 102, 241, 0.38);
+    border-color: rgba(129, 140, 248, 0.72);
+    color: #fff;
+  }
+
+  .diag-box {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    line-height: 1.5;
+    padding: 10px;
+    border-radius: 12px;
+    background: rgba(0, 0, 0, 0.35);
+    color: #cbd5e1;
+  }
+
+  .jump-row {
+    display: flex;
+    gap: 8px;
+  }
+
+  .jump-row input {
+    flex: 1;
+    padding: 8px 10px;
+    border-radius: 10px;
+    border: 1px solid rgba(255,255,255,0.18);
+    background: rgba(0,0,0,0.35);
+    color: #fff;
+    font-family: monospace;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  .file-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: rgba(255,255,255,0.06);
+    border: 1px solid rgba(255,255,255,0.08);
+    cursor: pointer;
+  }
+
+  .file-row:hover { background: rgba(255,255,255,0.12); }
+
+  .file-info { min-width: 0; flex: 1; }
+  .file-name { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .file-size { font-size: 10px; color: #94a3b8; font-variant-numeric: tabular-nums; }
+
+  /* Auto-Play Next Countdown Overlay */
   #autoNextBanner {
     position: absolute;
-    bottom: 96px;
     right: 20px;
-    padding: 10px 16px;
-    border-radius: 16px;
-    z-index: 22;
+    bottom: 108px;
+    z-index: 28;
+    padding: 12px 16px;
     display: none;
     align-items: center;
-    gap: 10px;
-    font-size: 13px;
+    gap: 12px;
   }
-  input[type="text"], input[type="number"], input[type="range"] {
-    accent-color: #34D399;
-  }
-  .num-input {
-    background: rgba(0,0,0,0.35);
-    border: 1px solid rgba(255,255,255,0.18);
-    border-radius: 8px;
-    color: #fff;
-    padding: 5px 8px;
-    width: 110px;
-    font-family: ui-monospace, monospace;
+
+  #autoNextBanner.show { display: flex; }
+
+  /* Low-battery alert */
+  #lowBatToast {
+    position: absolute;
+    top: 72px;
+    right: 16px;
+    z-index: 26;
+    padding: 8px 14px;
+    font-size: 12px;
+    color: var(--coral);
+    font-weight: 700;
+    display: none;
   }
 </style>
 </head>
 <body>
 <div id="stage">
-  <video id="video" playsinline crossorigin="anonymous"></video>
-  <div id="brightnessOverlay"></div>
-  <div id="subtitleBox"></div>
-  <div id="hudPill" class="glass"></div>
+  <video id="video" playsinline preload="auto" crossorigin="anonymous"></video>
+  <div id="gestureLayer"></div>
+  <div id="subBox"></div>
+  <div id="osd" class="glass"></div>
+  <div id="lowBatToast" class="glass"></div>
 
-  <!-- Strict 10% Pre-Buffer Overlay -->
-  <div id="prebuffer">
-    <div style="font-size:18px;font-weight:700;">جارٍ التهيئة...</div>
-    <div id="pbStats" style="font-size:12px;color:#94a3b8;font-family:ui-monospace,monospace;">0.0% / 10.0% • 0.00 MB/s</div>
-    <div class="pb-bar"><div class="pb-fill" id="pbFill"></div></div>
-    <button class="primary-btn" id="playNowBtn">تشغيل الآن / Play Now</button>
+  <!-- Auto-Play Next 5s Countdown -->
+  <div id="autoNextBanner" class="glass-panel">
+    <div>
+      <div style="font-size:11px;color:#34d399;font-weight:700;">Up Next</div>
+      <div id="autoNextTitle" style="font-size:13px;font-weight:600;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></div>
+    </div>
+    <button id="autoNextPlay" class="chip active">Play (5)</button>
+    <button id="autoNextCancel" class="chip">Cancel</button>
   </div>
 
-  <!-- Persistent Toggle Controls -->
-  <div class="controls visible" id="controls">
-    <div class="top-row">
-      <div class="pill-group glass">
-        <span class="title-text" id="videoTitle">__TITLE__</span>
-        <span class="badge badge-live" id="liveBadge" style="display:none;">LIVE</span>
-        <span class="badge badge-net" id="netBadge">LAN</span>
-        <span class="badge badge-bat" id="batteryBadge">--%</span>
-      </div>
-      <div class="pill-group glass">
-        <button class="icon-btn" id="prevEpBtn" title="Prev Episode">⏮</button>
-        <button class="icon-btn" id="nextEpBtn" title="Next Episode">⏭</button>
-        <button class="icon-btn" id="explorerBtn" title="Explorer">📁 Explorer</button>
-        <label class="icon-btn" title="Upload Subtitle" style="cursor:pointer;">CC<input type="file" id="subUpload" accept=".srt,.vtt" style="display:none;" /></label>
-        <button class="icon-btn" id="settingsBtn" title="Settings">⚙</button>
-      </div>
-    </div>
-
-    <div class="center-controls">
-      <div class="center-btn glass" id="rwBtn">-10s</div>
-      <div class="center-btn play" id="playBtn">❚❚</div>
-      <div class="center-btn glass" id="ffBtn">+10s</div>
-    </div>
-
-    <div class="bottom-bar">
-      <div class="seek-pill glass">
-        <span class="time-lbl" id="curTime">00:00:00</span>
-        <div class="seek-track-wrap" id="seekWrap">
-          <div class="seek-bg"></div>
-          <div class="seek-buf" id="seekBuf"></div>
-          <div class="seek-fg" id="seekFg"></div>
-          <div class="seek-thumb" id="seekThumb" style="left:0%;"></div>
-          <div id="hoverTip">00:00:00</div>
+  <!-- Floating HUD -->
+  <div id="hud">
+    <!-- Top-Left Pill -->
+    <div class="top-left glass interactive">
+      <span class="qdm-badge">QDM</span>
+      <div class="title-col">
+        <div id="videoTitle">__TITLE__</div>
+        <div class="meta-row">
+          <span id="liveChip" class="live-chip"><span class="live-dot"></span><span id="liveText">READY</span></span>
+          <span id="modeChip" class="mode-chip">__MODE_LABEL__</span>
         </div>
-        <span class="time-lbl" id="totTime">00:00:00</span>
-        <button class="icon-btn" id="muteBtn">🔊</button>
-        <button class="icon-btn" id="fsBtn">⛶</button>
+      </div>
+    </div>
+
+    <!-- Top-Right Pill -->
+    <div class="top-right glass interactive">
+      <div id="batteryPill" class="battery-pill" title="Phone Battery">
+        <span id="batteryText">--%</span>
+      </div>
+      <button id="btnExplorer" class="icon-btn" title="Remote Explorer">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+      </button>
+      <button id="btnCC" class="icon-btn" title="Subtitles">CC</button>
+      <button id="btnSettings" class="icon-btn" title="Pro Settings">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </button>
+    </div>
+
+    <!-- Center Transport -->
+    <div class="center-controls interactive">
+      <button id="btnBack10" class="center-btn glass" title="Rewind 10s">-10s</button>
+      <button id="btnPlayPause" class="center-btn primary glass" title="Play / Pause">
+        <svg id="playIcon" width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+        <svg id="pauseIcon" width="28" height="28" viewBox="0 0 24 24" fill="currentColor" style="display:none"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+      </button>
+      <button id="btnFwd10" class="center-btn glass" title="Forward 10s">+10s</button>
+    </div>
+
+    <!-- Bottom Dock: ultra-slim seek strip + Left Screenshot-only + Right controls -->
+    <div class="bottom-dock">
+      <div class="seek-row glass interactive">
+        <span id="curTime" class="time-lbl">00:00</span>
+        <div id="seekWrap" class="seek-track-wrap">
+          <div id="seekTooltip">00:00</div>
+          <div class="seek-track">
+            <div id="seekBuffer" class="seek-buffer"></div>
+            <div id="seekFill" class="seek-fill"></div>
+          </div>
+          <div id="seekThumb" class="seek-thumb"></div>
+        </div>
+        <span id="durTime" class="time-lbl">00:00</span>
+      </div>
+
+      <div class="bottom-pills-row">
+        <!-- Bottom-Left Pill: Screenshot PNG ONLY -->
+        <div class="pill-group glass interactive">
+          <button id="btnScreenshot" class="icon-btn" title="Capture Screenshot PNG">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+            <span>PNG</span>
+          </button>
+        </div>
+
+        <!-- Bottom-Right Pill: Aspect Ratio, Speed, Volume+Boost, Fullscreen -->
+        <div class="pill-group glass interactive">
+          <button id="btnAspect" class="icon-btn" title="Aspect Ratio">Fit</button>
+          <button id="btnSpeed" class="icon-btn" title="Playback Speed">1x</button>
+          <div class="vol-wrap">
+            <button id="btnMute" class="icon-btn" title="Mute">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+            </button>
+            <input id="volSlider" class="slim-range" type="range" min="0" max="200" step="5" value="100">
+            <span id="volPct" style="font-size:11px;min-width:34px;font-variant-numeric:tabular-nums;">100%</span>
+          </div>
+          <button id="btnFullscreen" class="icon-btn" title="Fullscreen">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+          </button>
+        </div>
       </div>
     </div>
   </div>
 
   <!-- Pro Settings Drawer -->
-  <div class="drawer glass" id="settingsDrawer">
-    <h3>Pro Settings <button class="icon-btn" onclick="toggleDrawer('settingsDrawer')">✕</button></h3>
-    <div class="row"><span>Volume Boost</span><span id="volLbl">100%</span></div>
-    <input type="range" id="volRange" min="0" max="200" value="100" style="width:100%;" />
-
-    <div class="row"><span>EQ Preset</span></div>
-    <div class="eq-group" id="eqGroup">
-      <button class="chip active" data-eq="normal">Normal</button>
-      <button class="chip" data-eq="dialogue">Dialogue Boost</button>
-      <button class="chip" data-eq="bass">Bass</button>
-      <button class="chip" data-eq="night">Night Mode</button>
+  <div id="settingsDrawer" class="drawer glass-panel">
+    <div class="drawer-head">
+      <span>Pro Settings</span>
+      <button class="icon-btn" data-close="settingsDrawer">✕</button>
     </div>
+    <div class="drawer-body">
+      <div class="drawer-section">
+        <div class="sec-label">Diagnostics</div>
+        <div id="diagBox" class="diag-box">Loading stream telemetry…</div>
+      </div>
 
-    <div class="row"><span>Speed</span><span id="spdLbl">1.0x</span></div>
-    <input type="range" id="spdRange" min="0.5" max="2.0" step="0.1" value="1.0" style="width:100%;" />
+      <div class="drawer-section">
+        <div class="sec-label">Volume Boost (0–200%)</div>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <input id="drawerBoost" class="slim-range" style="flex:1;" type="range" min="0" max="200" step="5" value="100">
+          <span id="drawerBoostLbl" style="font-size:12px;font-variant-numeric:tabular-nums;min-width:40px;">100%</span>
+        </div>
+      </div>
 
-    <div class="row"><span>Jump to Time (HH:MM:SS)</span></div>
-    <div class="row">
-      <input type="text" class="num-input" id="jumpInput" placeholder="00:15:30" />
-      <button class="chip active" id="jumpBtn">Go</button>
+      <div class="drawer-section">
+        <div class="sec-label">Audio EQ Preset</div>
+        <div class="chip-row" id="eqRow">
+          <button class="chip active" data-eq="normal">Normal</button>
+          <button class="chip" data-eq="dialogue">Dialogue Boost</button>
+          <button class="chip" data-eq="bass">Bass</button>
+          <button class="chip" data-eq="night">Night Mode</button>
+        </div>
+      </div>
+
+      <div class="drawer-section">
+        <div class="sec-label">Playback Speed</div>
+        <div class="chip-row" id="speedRow">
+          <button class="chip" data-spd="0.5">0.5x</button>
+          <button class="chip" data-spd="0.75">0.75x</button>
+          <button class="chip active" data-spd="1">1.0x</button>
+          <button class="chip" data-spd="1.25">1.25x</button>
+          <button class="chip" data-spd="1.5">1.5x</button>
+          <button class="chip" data-spd="2">2.0x</button>
+        </div>
+      </div>
+
+      <div class="drawer-section">
+        <div class="sec-label">Jump to Time (HH:MM:SS)</div>
+        <div class="jump-row">
+          <input id="jumpInput" type="text" placeholder="00:15:30">
+          <button id="jumpBtn" class="chip active">Jump</button>
+        </div>
+      </div>
+
+      <div class="drawer-section">
+        <div class="sec-label">Subtitles</div>
+        <input id="subFileInput" type="file" accept=".srt,.vtt" style="display:none">
+        <div class="chip-row">
+          <button id="loadSubBtn" class="chip active">Load .SRT / .VTT</button>
+          <button id="encUtf8" class="chip active">UTF-8</button>
+          <button id="encWin1256" class="chip">Windows-1256</button>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;font-size:12px;">
+          <span>Size</span>
+          <input id="subSizeRange" class="slim-range" style="flex:1;" type="range" min="14" max="36" value="20">
+          <span id="subSizeLbl">20px</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;font-size:12px;">
+          <span>BG Opacity</span>
+          <input id="subBgRange" class="slim-range" style="flex:1;" type="range" min="0" max="100" value="62">
+          <span id="subBgLbl">62%</span>
+        </div>
+        <div class="chip-row" id="subColorRow">
+          <button class="chip active" data-sc="#ffffff">White</button>
+          <button class="chip" data-sc="#fde047">Yellow</button>
+          <button class="chip" data-sc="#34d399">Emerald</button>
+          <button class="chip" data-sc="#67e8f9">Cyan</button>
+        </div>
+        <div class="chip-row">
+          <button id="subSyncMinus" class="chip">Sync -0.5s</button>
+          <span id="subSyncLbl" style="font-size:12px;align-self:center;font-variant-numeric:tabular-nums;">0.0s</span>
+          <button id="subSyncPlus" class="chip">Sync +0.5s</button>
+        </div>
+      </div>
+
+      <div class="drawer-section">
+        <div class="sec-label">Buffer Profile</div>
+        <div class="chip-row" id="bufRow">
+          <button class="chip" data-buf="low">Low Latency</button>
+          <button class="chip active" data-buf="balanced">Balanced</button>
+          <button class="chip" data-buf="safe">Safe</button>
+        </div>
+      </div>
     </div>
-
-    <div class="row"><span>Subtitle Sync (s)</span><span id="subSyncLbl">0.0s</span></div>
-    <div class="row">
-      <button class="chip" onclick="adjustSubSync(-0.5)">-0.5s</button>
-      <button class="chip" onclick="adjustSubSync(0.5)">+0.5s</button>
-    </div>
-
-    <div class="row"><span>Diagnostics</span></div>
-    <div id="diagText" style="font-size:11px;color:#94a3b8;font-family:ui-monospace,monospace;">—</div>
   </div>
 
-  <!-- Sandboxed Remote Downloads/QDM/ Explorer -->
-  <div class="drawer glass" id="explorerDrawer">
-    <h3>Downloads/QDM/ <button class="icon-btn" onclick="toggleDrawer('explorerDrawer')">✕</button></h3>
-    <div class="row">
-      <span id="expPath" style="font-size:11px;color:#94a3b8;">/</span>
-      <button class="chip" id="expUpBtn">⬆ Up</button>
+  <!-- Remote Explorer Drawer -->
+  <div id="explorerDrawer" class="drawer glass-panel">
+    <div class="drawer-head">
+      <span>Downloads/QDM</span>
+      <button class="icon-btn" data-close="explorerDrawer">✕</button>
     </div>
-    <div id="expList"></div>
-  </div>
-
-  <!-- Auto-Play Next Countdown -->
-  <div id="autoNextBanner" class="glass">
-    <span id="autoNextText">Next episode in 5s…</span>
-    <button class="chip active" id="autoNextPlay">Play</button>
-    <button class="chip" id="autoNextCancel">Cancel</button>
+    <div class="drawer-body">
+      <div class="chip-row" style="justify-content:space-between;">
+        <button id="expUpBtn" class="chip">↑ Up</button>
+        <div style="display:flex;gap:6px;">
+          <button id="prevEpBtn" class="chip">⟨ Prev</button>
+          <button id="nextEpBtn" class="chip">Next ⟩</button>
+        </div>
+      </div>
+      <div id="expPath" style="font-size:11px;color:#94a3b8;font-family:monospace;">/</div>
+      <div id="expList" style="display:flex;flex-direction:column;gap:8px;"></div>
+    </div>
   </div>
 </div>
 
+<script src="/assets/hls.min.js"></script>
 <script>
-const TOKEN = "__TOKEN__";
-const MEDIA_URL = "__MEDIA_URL__";
-const IS_HLS = __IS_HLS__;
-const IS_LIVE = __IS_LIVE__;
-const AVAILABLE_BYTES = __AVAILABLE_BYTES__;
-const TASK_ID = __TASK_ID__;
+(() => {
+  const TOKEN = "__TOKEN__";
+  const INITIAL_MEDIA = "__MEDIA_URL__";
+  const INITIAL_TITLE = "__TITLE__";
+  const IS_HLS_INIT = "__IS_HLS__" === "true";
+  const TASK_ID = Number("__TASK_ID__") || -1;
+  const PREBUFFER_PCT = Number("__PREBUFFER_PCT__") || 10;
 
-const video = document.getElementById('video');
-const controls = document.getElementById('controls');
-const prebuffer = document.getElementById('prebuffer');
-const pbFill = document.getElementById('pbFill');
-const pbStats = document.getElementById('pbStats');
-const hudPill = document.getElementById('hudPill');
-const brightnessOverlay = document.getElementById('brightnessOverlay');
-const subtitleBox = document.getElementById('subtitleBox');
-const diagText = document.getElementById('diagText');
+  const video = document.getElementById('video');
+  const hud = document.getElementById('hud');
+  const osd = document.getElementById('osd');
+  const gestureLayer = document.getElementById('gestureLayer');
+  const subBox = document.getElementById('subBox');
 
-if (IS_LIVE) document.getElementById('liveBadge').style.display = 'inline-flex';
-
-// Audio Boost & EQ Graph
-let audioCtx, gainNode, eqLow, eqMid, eqHigh;
-function ensureAudioGraph() {
-  if (audioCtx) return;
-  const AC = window.AudioContext || window.webkitAudioContext;
-  if (!AC) return;
-  audioCtx = new AC();
-  const src = audioCtx.createMediaElementSource(video);
-  eqLow = audioCtx.createBiquadFilter(); eqLow.type = 'lowshelf'; eqLow.frequency.value = 180;
-  eqMid = audioCtx.createBiquadFilter(); eqMid.type = 'peaking'; eqMid.frequency.value = 2000; eqMid.Q.value = 1.0;
-  eqHigh = audioCtx.createBiquadFilter(); eqHigh.type = 'highshelf'; eqHigh.frequency.value = 6000;
-  gainNode = audioCtx.createGain();
-  src.connect(eqLow); eqLow.connect(eqMid); eqMid.connect(eqHigh); eqHigh.connect(gainNode); gainNode.connect(audioCtx.destination);
-}
-function applyEq(preset) {
-  ensureAudioGraph();
-  if (!eqLow) return;
-  document.querySelectorAll('#eqGroup .chip').forEach(c => c.classList.toggle('active', c.dataset.eq === preset));
-  if (preset === 'dialogue') { eqLow.gain.value = -3; eqMid.gain.value = 7; eqHigh.gain.value = 2; }
-  else if (preset === 'bass') { eqLow.gain.value = 8; eqMid.gain.value = -1; eqHigh.gain.value = 1; }
-  else if (preset === 'night') { eqLow.gain.value = -5; eqMid.gain.value = 4; eqHigh.gain.value = -3; }
-  else { eqLow.gain.value = 0; eqMid.gain.value = 0; eqHigh.gain.value = 0; }
-  localStorage.setItem('qdm_eq', preset);
-}
-function setVolumeBoost(pct) {
-  const clamped = Math.max(0, Math.min(200, pct));
-  document.getElementById('volRange').value = clamped;
-  document.getElementById('volLbl').textContent = clamped + '%';
-  if (clamped <= 100) {
-    video.volume = clamped / 100;
-    if (gainNode) gainNode.gain.value = 1;
-  } else {
-    ensureAudioGraph();
-    video.volume = 1;
-    if (gainNode) gainNode.gain.value = clamped / 100;
+  // Persistent single-click HUD toggle (stays ON indefinitely until tapped again)
+  let hudVisible = true;
+  function setHudVisible(v) {
+    hudVisible = !!v;
+    hud.classList.toggle('hidden', !hudVisible);
   }
-  localStorage.setItem('qdm_vol', clamped);
-}
 
-// Persistent settings
-const savedEq = localStorage.getItem('qdm_eq') || 'normal';
-const savedVol = parseInt(localStorage.getItem('qdm_vol') || '100', 10);
-const savedSpeed = parseFloat(localStorage.getItem('qdm_speed') || '1.0');
-video.playbackRate = savedSpeed;
-document.getElementById('spdRange').value = savedSpeed;
-document.getElementById('spdLbl').textContent = savedSpeed.toFixed(1) + 'x';
-document.getElementById('volRange').value = savedVol;
-document.getElementById('volLbl').textContent = savedVol + '%';
+  // Persisted Preferences
+  const PREFS_KEY = 'qdm_web_player_v11';
+  const prefs = Object.assign({
+    volume: 100,
+    speed: 1.0,
+    eq: 'normal',
+    aspect: 0,
+    subSize: 20,
+    subColor: '#ffffff',
+    subBg: 0.62,
+    subOffsetMs: 0,
+    subEncoding: 'UTF-8',
+    bufferProfile: 'balanced'
+  }, JSON.parse(localStorage.getItem(PREFS_KEY) || '{}'));
 
-document.getElementById('volRange').addEventListener('input', e => setVolumeBoost(parseInt(e.target.value, 10)));
-document.getElementById('spdRange').addEventListener('input', e => {
-  const s = parseFloat(e.target.value);
-  video.playbackRate = s;
-  document.getElementById('spdLbl').textContent = s.toFixed(1) + 'x';
-  localStorage.setItem('qdm_speed', s);
-});
-document.querySelectorAll('#eqGroup .chip').forEach(btn => btn.addEventListener('click', () => applyEq(btn.dataset.eq)));
-
-function fmtTime(sec) {
-  sec = Math.max(0, Math.floor(sec || 0));
-  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
-  return [h, m, s].map(v => String(v).padStart(2, '0')).join(':');
-}
-function parseTimeInput(str) {
-  const parts = str.trim().split(':').map(Number);
-  if (parts.some(isNaN)) return null;
-  if (parts.length === 3) return parts[0]*3600 + parts[1]*60 + parts[2];
-  if (parts.length === 2) return parts[0]*60 + parts[1];
-  return parts[0];
-}
-document.getElementById('jumpBtn').addEventListener('click', () => {
-  const t = parseTimeInput(document.getElementById('jumpInput').value);
-  if (t !== null && video.duration) video.currentTime = Math.min(video.duration, Math.max(0, t));
-});
-
-// Load video with offline bundled hls.js
-let hls;
-let prebufferReleased = false;
-function releasePrebuffer() {
-  if (prebufferReleased) return;
-  prebufferReleased = true;
-  prebuffer.classList.add('hidden');
-  applyEq(savedEq);
-  setVolumeBoost(savedVol);
-  video.play().catch(() => {});
-}
-document.getElementById('playNowBtn').addEventListener('click', releasePrebuffer);
-
-function initMedia(srcUrl, isHls) {
-  if (hls) { hls.destroy(); hls = null; }
-  if (isHls && window.Hls && Hls.isSupported()) {
-    hls = new Hls({
-      enableWorker: true,
-      maxBufferLength: 120,
-      maxMaxBufferLength: 300,
-      startFragPrefetch: true
-    });
-    hls.loadSource(srcUrl);
-    hls.attachMedia(video);
-  } else {
-    video.src = srcUrl;
+  function savePrefs() {
+    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
   }
-  // Sync initial position from phone
-  fetch(`/api/sync/position?taskId=${TASK_ID}&token=${TOKEN}`).then(r => r.json()).then(d => {
-    if (d && d.positionMs > 2000) video.currentTime = d.positionMs / 1000;
-  }).catch(() => {});
-}
-initMedia(MEDIA_URL, IS_HLS);
 
-// Strict 10% Pre-buffer loop
-let lastBufBytes = 0, lastBufT = performance.now();
-const pbTimer = setInterval(() => {
-  if (prebufferReleased) { clearInterval(pbTimer); return; }
-  if (!video.duration || !video.buffered.length) return;
-  const end = video.buffered.end(video.buffered.length - 1);
-  const ratio = Math.min(1, end / video.duration);
-  const pct = ratio * 100;
-  const targetBytes = AVAILABLE_BYTES > 0 ? AVAILABLE_BYTES : (video.duration * 250000);
-  const approxBufBytes = ratio * targetBytes;
-  const now = performance.now();
-  const spd = ((approxBufBytes - lastBufBytes) / Math.max(0.1, (now - lastBufT) / 1000)) / 1048576;
-  lastBufBytes = approxBufBytes; lastBufT = now;
-  pbFill.style.width = Math.min(100, (pct / 10) * 100) + '%';
-  pbStats.textContent = `${pct.toFixed(1)}% / 10.0% • ${Math.max(0, spd).toFixed(2)} MB/s`;
-  if (pct >= 10.0) {
-    clearInterval(pbTimer);
-    releasePrebuffer();
-  }
-}, 250);
-
-// Persistent Toggle Controls (single click toggles & stays!)
-let controlsVisible = true;
-function toggleControls() {
-  controlsVisible = !controlsVisible;
-  controls.classList.toggle('visible', controlsVisible);
-  subtitleBox.style.bottom = controlsVisible ? '96px' : '26px';
-}
-function toggleDrawer(id) {
-  const el = document.getElementById(id);
-  const open = el.classList.toggle('open');
-  if (open) {
-    document.querySelectorAll('.drawer').forEach(d => { if (d.id !== id) d.classList.remove('open'); });
-    if (id === 'explorerDrawer') loadExplorer(currentExpPath);
-  }
-}
-document.getElementById('settingsBtn').addEventListener('click', e => { e.stopPropagation(); toggleDrawer('settingsDrawer'); });
-document.getElementById('explorerBtn').addEventListener('click', e => { e.stopPropagation(); toggleDrawer('explorerDrawer'); });
-
-// Play / Pause / Seek / Fullscreen
-document.getElementById('playBtn').addEventListener('click', e => {
-  e.stopPropagation();
-  if (video.paused) { ensureAudioGraph(); video.play(); } else video.pause();
-});
-document.getElementById('rwBtn').addEventListener('click', e => { e.stopPropagation(); video.currentTime = Math.max(0, video.currentTime - 10); });
-document.getElementById('ffBtn').addEventListener('click', e => { e.stopPropagation(); video.currentTime = Math.min(video.duration || 1e9, video.currentTime + 10); });
-document.getElementById('muteBtn').addEventListener('click', e => { e.stopPropagation(); video.muted = !video.muted; e.target.textContent = video.muted ? '🔇' : '🔊'; });
-document.getElementById('fsBtn').addEventListener('click', e => {
-  e.stopPropagation();
-  if (!document.fullscreenElement) document.getElementById('stage').requestFullscreen?.();
-  else document.exitFullscreen?.();
-});
-video.addEventListener('play', () => document.getElementById('playBtn').textContent = '❚❚');
-video.addEventListener('pause', () => document.getElementById('playBtn').textContent = '▶');
-
-// Slim Seek Bar + Hover Tooltip
-const seekWrap = document.getElementById('seekWrap');
-const hoverTip = document.getElementById('hoverTip');
-seekWrap.addEventListener('mousemove', e => {
-  const rect = seekWrap.getBoundingClientRect();
-  const r = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-  hoverTip.style.display = 'block';
-  hoverTip.style.left = (r * 100) + '%';
-  hoverTip.textContent = fmtTime(r * (video.duration || 0));
-});
-seekWrap.addEventListener('mouseleave', () => hoverTip.style.display = 'none');
-seekWrap.addEventListener('click', e => {
-  e.stopPropagation();
-  const rect = seekWrap.getBoundingClientRect();
-  const r = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-  if (video.duration) video.currentTime = r * video.duration;
-});
-
-setInterval(() => {
-  const cur = video.currentTime || 0, dur = video.duration || 0;
-  document.getElementById('curTime').textContent = fmtTime(cur);
-  document.getElementById('totTime').textContent = fmtTime(dur);
-  if (dur > 0) {
-    const pct = (cur / dur) * 100;
-    document.getElementById('seekFg').style.width = pct + '%';
-    document.getElementById('seekThumb').style.left = pct + '%';
-    if (video.buffered.length) {
-      const bPct = (video.buffered.end(video.buffered.length - 1) / dur) * 100;
-      document.getElementById('seekBuf').style.width = Math.min(100, bPct) + '%';
+  // Web Audio GainNode + Dialogue Boost EQ
+  let audioCtx, gainNode, eqLow, eqMid, eqHigh;
+  function ensureAudioGraph() {
+    if (audioCtx) {
+      if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+      return;
     }
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new AC();
+      const src = audioCtx.createMediaElementSource(video);
+      eqLow = audioCtx.createBiquadFilter(); eqLow.type = 'lowshelf'; eqLow.frequency.value = 180;
+      eqMid = audioCtx.createBiquadFilter(); eqMid.type = 'peaking'; eqMid.frequency.value = 1800; eqMid.Q.value = 1.0;
+      eqHigh = audioCtx.createBiquadFilter(); eqHigh.type = 'highshelf'; eqHigh.frequency.value = 5200;
+      gainNode = audioCtx.createGain();
+      src.connect(eqLow); eqLow.connect(eqMid); eqMid.connect(eqHigh); eqHigh.connect(gainNode); gainNode.connect(audioCtx.destination);
+      applyAudioSettings();
+    } catch (_) {}
   }
-  diagText.textContent = `${video.videoWidth || 0}×${video.videoHeight || 0} • ${video.playbackRate.toFixed(1)}x • ${IS_HLS ? 'HLS.js' : 'Range 206'}`;
-}, 250);
 
-// Sync playback position back to phone every 4s
-setInterval(() => {
-  if (!video.paused && video.currentTime > 1 && TASK_ID > 0) {
-    fetch(`/api/sync/position?token=${TOKEN}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ taskId: TASK_ID, positionMs: Math.floor(video.currentTime * 1000) })
-    }).catch(() => {});
+  function applyAudioSettings() {
+    const pct = Math.max(0, Math.min(200, prefs.volume));
+    video.volume = Math.min(1, pct / 100);
+    if (gainNode) gainNode.gain.value = pct / 100;
+    document.getElementById('volSlider').value = pct;
+    document.getElementById('volPct').textContent = pct + '%';
+    document.getElementById('drawerBoost').value = pct;
+    document.getElementById('drawerBoostLbl').textContent = pct + '%';
+
+    if (eqLow && eqMid && eqHigh) {
+      if (prefs.eq === 'dialogue') { eqLow.gain.value = -4; eqMid.gain.value = 8; eqHigh.gain.value = 3; }
+      else if (prefs.eq === 'bass') { eqLow.gain.value = 8; eqMid.gain.value = -1; eqHigh.gain.value = 1; }
+      else if (prefs.eq === 'night') { eqLow.gain.value = -6; eqMid.gain.value = 4; eqHigh.gain.value = -4; }
+      else { eqLow.gain.value = 0; eqMid.gain.value = 0; eqHigh.gain.value = 0; }
+    }
+    document.querySelectorAll('#eqRow .chip').forEach(b => b.classList.toggle('active', b.dataset.eq === prefs.eq));
   }
-}, 4000);
 
-// Live Phone Battery pill
-function pollBattery() {
-  fetch(`/api/battery?token=${TOKEN}`).then(r => r.json()).then(d => {
-    const el = document.getElementById('batteryBadge');
-    const icon = d.charging ? '⚡' : (d.level < 15 ? '⚠' : '🔋');
-    el.textContent = `${d.level}% ${icon}`;
-    el.classList.toggle('low', !d.charging && d.level < 15);
-  }).catch(() => {});
-}
-pollBattery(); setInterval(pollBattery, 15000);
-
-// Subtitles Upload (UTF-8 / Windows-1256)
-let subCues = [], subSync = 0;
-function adjustSubSync(delta) {
-  subSync += delta;
-  document.getElementById('subSyncLbl').textContent = (subSync >= 0 ? '+' : '') + subSync.toFixed(1) + 's';
-}
-document.getElementById('subUpload').addEventListener('change', async e => {
-  const file = e.target.files[0]; if (!file) return;
-  const buf = await file.arrayBuffer();
-  let txt = new TextDecoder('utf-8').decode(buf);
-  if ((txt.match(/\uFFFD/g) || []).length > 2) {
-    try { txt = new TextDecoder('windows-1256').decode(buf); } catch (_) {}
+  // OSD toast
+  let osdTimer;
+  function showOsd(text) {
+    osd.textContent = text;
+    osd.classList.add('show');
+    clearTimeout(osdTimer);
+    osdTimer = setTimeout(() => osd.classList.remove('show'), 950);
   }
-  subCues = parseSrt(txt);
-});
-function parseSrt(txt) {
-  const res = [];
-  txt.replace(/\r/g,'').split(/\n{2,}/).forEach(b => {
-    const ls = b.split('\n').map(x => x.trim()).filter(Boolean);
-    const ti = ls.findIndex(x => x.includes('-->'));
-    if (ti < 0) return;
-    const m = ls[ti].match(/(\d+):(\d+):(\d+)[.,](\d+)\s*-->\s*(\d+):(\d+):(\d+)[.,](\d+)/);
-    if (!m) return;
-    const s = (+m[1])*3600 + (+m[2])*60 + (+m[3]) + (+m[4])/1000;
-    const e = (+m[5])*3600 + (+m[6])*60 + (+m[7]) + (+m[8])/1000;
-    res.push({ s, e, t: ls.slice(ti+1).join('\n').replace(/<[^>]+>/g,'') });
-  });
-  return res;
-}
-setInterval(() => {
-  if (!subCues.length) return;
-  const t = video.currentTime - subSync;
-  const c = subCues.find(x => t >= x.s && t <= x.e);
-  subtitleBox.textContent = c ? c.t : '';
-}, 150);
 
-// Pointer-event gestures (no blue flash) + double-tap + long-press 2x
-let hudTimer;
-function showHud(msg) {
-  hudPill.textContent = msg;
-  hudPill.style.display = 'block';
-  clearTimeout(hudTimer);
-  hudTimer = setTimeout(() => hudPill.style.display = 'none', 900);
-}
-let pStartY = 0, pStartX = 0, pMoved = false, pSide = '', lpTimer, lastTapT = 0, lastTapX = 0, brightness = 1.0, prevRate = 1.0;
-const stage = document.getElementById('stage');
-stage.addEventListener('pointerdown', e => {
-  if (e.target.closest('.pill-group,.center-controls,.bottom-bar,.drawer,#prebuffer,#autoNextBanner')) return;
-  pStartY = e.clientY; pStartX = e.clientX; pMoved = false;
-  pSide = e.clientX > window.innerWidth / 2 ? 'right' : 'left';
-  lpTimer = setTimeout(() => { prevRate = video.playbackRate; video.playbackRate = 2.0; showHud('2.0x'); }, 450);
-});
-stage.addEventListener('pointermove', e => {
-  if (!pStartY) return;
-  const dy = pStartY - e.clientY;
-  if (Math.abs(dy) > 16) {
-    pMoved = true; clearTimeout(lpTimer); pStartY = e.clientY;
-    if (pSide === 'right') {
-      const next = Math.max(0, Math.min(200, (parseInt(document.getElementById('volRange').value,10) || 100) + (dy > 0 ? 5 : -5)));
-      setVolumeBoost(next); showHud(`Vol ${next}%`);
+  // Time formatter
+  function fmtTime(sec) {
+    if (!isFinite(sec) || sec < 0) return '00:00';
+    sec = Math.floor(sec);
+    const h = Math.floor(sec / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    const s = sec % 60;
+    return h > 0
+      ? `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`
+      : `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+  }
+
+  function fmtBytes(b) {
+    if (!b || b <= 0) return '0 MB';
+    if (b >= 1073741824) return (b / 1073741824).toFixed(2) + ' GB';
+    return (b / 1048576).toFixed(1) + ' MB';
+  }
+
+  // Aspect Ratio
+  const aspects = ['contain', 'cover', 'fill'];
+  const aspectLabels = ['Fit', 'Cover', 'Fill'];
+  function applyAspect() {
+    video.style.objectFit = aspects[prefs.aspect % aspects.length];
+    document.getElementById('btnAspect').textContent = aspectLabels[prefs.aspect % aspects.length];
+  }
+  applyAspect();
+
+  function applySpeed(spd) {
+    prefs.speed = spd;
+    video.playbackRate = spd;
+    document.getElementById('btnSpeed').textContent = spd + 'x';
+    document.querySelectorAll('#speedRow .chip').forEach(b => b.classList.toggle('active', Number(b.dataset.spd) === spd));
+    savePrefs();
+  }
+  applySpeed(prefs.speed);
+
+  // Load Video (Direct MP4/MKV or bundled HLS.js)
+  let hlsInstance = null;
+  let currentPath = '';
+  let playlistItems = [];
+  let currentPlaylistIdx = -1;
+
+  function loadMedia(url, title, isHls) {
+    document.getElementById('videoTitle').textContent = title || INITIAL_TITLE;
+    if (hlsInstance) { hlsInstance.destroy(); hlsInstance = null; }
+    if (isHls && window.Hls && Hls.isSupported()) {
+      hlsInstance = new Hls({ maxBufferLength: prefs.bufferProfile === 'low' ? 12 : prefs.bufferProfile === 'safe' ? 60 : 30 });
+      hlsInstance.loadSource(url);
+      hlsInstance.attachMedia(video);
     } else {
-      brightness = Math.max(0.2, Math.min(1.0, brightness + (dy > 0 ? 0.04 : -0.04)));
-      brightnessOverlay.style.opacity = (1 - brightness).toFixed(2);
-      showHud(`Bright ${Math.round(brightness*100)}%`);
+      video.src = url;
     }
+    video.play().catch(() => {});
   }
-});
-stage.addEventListener('pointerup', e => {
-  clearTimeout(lpTimer);
-  if (video.playbackRate === 2.0 && prevRate !== 2.0) { video.playbackRate = prevRate; pStartY = 0; return; }
-  if (!pMoved && pStartY) {
-    const now = Date.now();
-    if (now - lastTapT < 280 && Math.abs(e.clientX - lastTapX) < 80) {
-      if (e.clientX < window.innerWidth * 0.38) { video.currentTime = Math.max(0, video.currentTime - 10); showHud('-10s'); }
-      else if (e.clientX > window.innerWidth * 0.62) { video.currentTime = Math.min(video.duration || 1e9, video.currentTime + 10); showHud('+10s'); }
-      else { if (video.paused) video.play(); else video.pause(); }
-      lastTapT = 0;
-    } else {
-      lastTapT = now; lastTapX = e.clientX;
-      setTimeout(() => { if (lastTapT === now) toggleControls(); }, 250);
-    }
-  }
-  pStartY = 0;
-});
+  loadMedia(INITIAL_MEDIA, INITIAL_TITLE, IS_HLS_INIT);
 
-// Keyboard shortcuts
-window.addEventListener('keydown', e => {
-  if (e.target.tagName === 'INPUT') return;
-  if (e.code === 'Space') { e.preventDefault(); video.paused ? video.play() : video.pause(); }
-  else if (e.code === 'ArrowLeft') { video.currentTime = Math.max(0, video.currentTime - 10); showHud('-10s'); }
-  else if (e.code === 'ArrowRight') { video.currentTime = Math.min(video.duration || 1e9, video.currentTime + 10); showHud('+10s'); }
-  else if (e.code === 'ArrowUp') { e.preventDefault(); const v = Math.min(200, (parseInt(document.getElementById('volRange').value,10)||100)+10); setVolumeBoost(v); showHud(`Vol ${v}%`); }
-  else if (e.code === 'ArrowDown') { e.preventDefault(); const v = Math.max(0, (parseInt(document.getElementById('volRange').value,10)||100)-10); setVolumeBoost(v); showHud(`Vol ${v}%`); }
-  else if (e.key.toLowerCase() === 'f') { if (!document.fullscreenElement) stage.requestFullscreen?.(); else document.exitFullscreen?.(); }
-  else if (e.key.toLowerCase() === 'm') { video.muted = !video.muted; }
-  else if (e.key.toLowerCase() === 's') { toggleDrawer('settingsDrawer'); }
-});
-
-// Sandboxed Explorer + Episode Auto-Next
-let currentExpPath = '', playlistVideos = [], currentVideoPath = '';
-function loadExplorer(relPath) {
-  currentExpPath = relPath || '';
-  document.getElementById('expPath').textContent = '/' + currentExpPath;
-  fetch(`/api/files?token=${TOKEN}&path=${encodeURIComponent(currentExpPath)}`).then(r => r.json()).then(data => {
-    const list = document.getElementById('expList');
-    list.innerHTML = '';
-    const items = data.items || [];
-    playlistVideos = items.filter(i => !i.isDir && /\.(mp4|mkv|ts|mov|webm)$/i.test(i.name));
-    items.forEach(item => {
-      const div = document.createElement('div');
-      div.className = 'file-item';
-      const nameSpan = document.createElement('span');
-      nameSpan.className = 'file-name';
-      nameSpan.textContent = (item.isDir ? '📁 ' : '🎬 ') + item.name;
-      nameSpan.onclick = () => {
-        if (item.isDir) loadExplorer(item.path);
-        else playExplorerFile(item.path, item.name);
-      };
-      div.appendChild(nameSpan);
-      if (!item.isDir) {
-        const dl = document.createElement('a');
-        dl.className = 'chip';
-        dl.style.textDecoration = 'none';
-        dl.textContent = '⬇';
-        dl.href = `/api/download?token=${TOKEN}&path=${encodeURIComponent(item.path)}`;
-        div.appendChild(dl);
+  // Sync position, speed, subtitle offset & size with Room DB
+  async function pullSyncContext() {
+    if (TASK_ID <= 0) return;
+    try {
+      const r = await fetch(`/api/sync/position?token=${TOKEN}&taskId=${TASK_ID}`);
+      if (!r.ok) return;
+      const d = await r.json();
+      if (d.positionMs > 2000 && video.currentTime < 1) {
+        video.addEventListener('loadedmetadata', () => { video.currentTime = d.positionMs / 1000; }, { once: true });
       }
-      list.appendChild(div);
-    });
-  }).catch(() => {});
-}
-document.getElementById('expUpBtn').addEventListener('click', () => {
-  const parts = currentExpPath.split('/').filter(Boolean); parts.pop();
-  loadExplorer(parts.join('/'));
-});
-function playExplorerFile(path, name) {
-  currentVideoPath = path;
-  document.getElementById('videoTitle').textContent = name;
-  prebufferReleased = true; prebuffer.classList.add('hidden');
-  initMedia(`/api/stream?token=${TOKEN}&path=${encodeURIComponent(path)}`, /\.m3u8$/i.test(path));
-  video.play().catch(() => {});
-}
-function playRelativeEp(delta) {
-  if (!playlistVideos.length) return;
-  const idx = playlistVideos.findIndex(v => v.path === currentVideoPath);
-  const nextIdx = (idx + delta + playlistVideos.length) % playlistVideos.length;
-  playExplorerFile(playlistVideos[nextIdx].path, playlistVideos[nextIdx].name);
-}
-document.getElementById('prevEpBtn').addEventListener('click', e => { e.stopPropagation(); playRelativeEp(-1); });
-document.getElementById('nextEpBtn').addEventListener('click', e => { e.stopPropagation(); playRelativeEp(1); });
+      if (d.playbackSpeed >= 0.5 && d.playbackSpeed <= 2.0) applySpeed(d.playbackSpeed);
+      if (typeof d.subtitleOffsetMs === 'number') {
+        prefs.subOffsetMs = d.subtitleOffsetMs;
+        document.getElementById('subSyncLbl').textContent = (prefs.subOffsetMs / 1000).toFixed(1) + 's';
+      }
+      if (d.subtitleSizeSp >= 12 && d.subtitleSizeSp <= 36) {
+        prefs.subSize = d.subtitleSizeSp;
+        applySubtitleStyles();
+      }
+    } catch (_) {}
+  }
 
-let autoNextTimer;
-video.addEventListener('ended', () => {
-  if (!playlistVideos.length) return;
-  let secs = 5;
-  const banner = document.getElementById('autoNextBanner');
-  banner.style.display = 'flex';
-  const tick = () => {
-    document.getElementById('autoNextText').textContent = `Next episode in ${secs}s…`;
-    if (secs <= 0) { clearInterval(autoNextTimer); banner.style.display = 'none'; playRelativeEp(1); }
-    secs--;
+  async function pushSyncContext() {
+    if (TASK_ID <= 0) return;
+    try {
+      await fetch(`/api/sync/position?token=${TOKEN}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          taskId: TASK_ID,
+          positionMs: Math.floor((video.currentTime || 0) * 1000),
+          playbackSpeed: prefs.speed,
+          subtitleOffsetMs: prefs.subOffsetMs,
+          subtitleSizeSp: Math.round(prefs.subSize)
+        })
+      });
+    } catch (_) {}
+  }
+  pullSyncContext();
+  setInterval(pushSyncContext, 5000);
+
+  // Play / Pause icon sync
+  function syncPlayState() {
+    document.getElementById('playIcon').style.display = video.paused ? 'block' : 'none';
+    document.getElementById('pauseIcon').style.display = video.paused ? 'none' : 'block';
+  }
+  video.addEventListener('play', () => { ensureAudioGraph(); syncPlayState(); });
+  video.addEventListener('pause', syncPlayState);
+
+  document.getElementById('btnPlayPause').onclick = () => {
+    ensureAudioGraph();
+    if (video.paused) video.play().catch(() => {}); else video.pause();
   };
-  tick(); autoNextTimer = setInterval(tick, 1000);
-});
-document.getElementById('autoNextPlay').addEventListener('click', () => { clearInterval(autoNextTimer); document.getElementById('autoNextBanner').style.display = 'none'; playRelativeEp(1); });
-document.getElementById('autoNextCancel').addEventListener('click', () => { clearInterval(autoNextTimer); document.getElementById('autoNextBanner').style.display = 'none'; });
+  document.getElementById('btnBack10').onclick = () => { video.currentTime = Math.max(0, video.currentTime - 10); showOsd('-10s'); };
+  document.getElementById('btnFwd10').onclick = () => { video.currentTime = Math.min(video.duration || 1e9, video.currentTime + 10); showOsd('+10s'); };
+
+  // Bottom-Left: Screenshot PNG ONLY
+  document.getElementById('btnScreenshot').onclick = () => {
+    try {
+      const c = document.createElement('canvas');
+      c.width = video.videoWidth || 1280;
+      c.height = video.videoHeight || 720;
+      c.getContext('2d').drawImage(video, 0, 0, c.width, c.height);
+      const a = document.createElement('a');
+      a.download = `QDM_Shot_${Date.now()}.png`;
+      a.href = c.toDataURL('image/png');
+      a.click();
+      showOsd('Screenshot Saved PNG');
+    } catch (e) {
+      showOsd('Capture Blocked');
+    }
+  };
+
+  // Bottom-Right Controls
+  document.getElementById('btnAspect').onclick = () => {
+    prefs.aspect = (prefs.aspect + 1) % aspects.length;
+    applyAspect(); savePrefs();
+    showOsd('Aspect: ' + aspectLabels[prefs.aspect]);
+  };
+
+  const speeds = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+  document.getElementById('btnSpeed').onclick = () => {
+    const idx = speeds.indexOf(prefs.speed);
+    const next = speeds[(idx + 1) % speeds.length];
+    applySpeed(next);
+    showOsd('Speed: ' + next + 'x');
+  };
+
+  document.getElementById('btnMute').onclick = () => {
+    video.muted = !video.muted;
+    showOsd(video.muted ? 'Muted' : 'Unmuted');
+  };
+
+  document.getElementById('volSlider').oninput = (e) => {
+    ensureAudioGraph();
+    prefs.volume = Number(e.target.value);
+    applyAudioSettings(); savePrefs();
+  };
+
+  document.getElementById('drawerBoost').oninput = (e) => {
+    ensureAudioGraph();
+    prefs.volume = Number(e.target.value);
+    applyAudioSettings(); savePrefs();
+  };
+
+  document.getElementById('btnFullscreen').onclick = () => {
+    const el = document.getElementById('stage');
+    if (!document.fullscreenElement) el.requestFullscreen?.().catch(() => {});
+    else document.exitFullscreen?.().catch(() => {});
+  };
+
+  // Seek Strip with hover HH:MM:SS tooltip
+  const seekWrap = document.getElementById('seekWrap');
+  const seekTooltip = document.getElementById('seekTooltip');
+  let seeking = false;
+  function seekAtClientX(cx) {
+    const r = seekWrap.getBoundingClientRect();
+    const frac = Math.max(0, Math.min(1, (cx - r.left) / r.width));
+    if (video.duration) video.currentTime = frac * video.duration;
+  }
+  seekWrap.addEventListener('pointerdown', (e) => {
+    seeking = true;
+    seekWrap.setPointerCapture(e.pointerId);
+    seekAtClientX(e.clientX);
+  });
+  seekWrap.addEventListener('pointermove', (e) => {
+    const r = seekWrap.getBoundingClientRect();
+    const frac = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+    seekTooltip.style.display = 'block';
+    seekTooltip.style.left = (frac * 100) + '%';
+    seekTooltip.textContent = fmtTime((video.duration || 0) * frac);
+    if (seeking) seekAtClientX(e.clientX);
+  });
+  seekWrap.addEventListener('pointerup', () => { seeking = false; });
+  seekWrap.addEventListener('pointerleave', () => { seekTooltip.style.display = 'none'; });
+
+  video.addEventListener('timeupdate', () => {
+    const dur = video.duration || 0;
+    const cur = video.currentTime || 0;
+    const pct = dur > 0 ? (cur / dur) * 100 : 0;
+    document.getElementById('curTime').textContent = fmtTime(cur);
+    document.getElementById('durTime').textContent = fmtTime(dur);
+    document.getElementById('seekFill').style.width = pct + '%';
+    document.getElementById('seekThumb').style.left = pct + '%';
+    if (video.buffered.length > 0 && dur > 0) {
+      const bEnd = video.buffered.end(video.buffered.length - 1);
+      document.getElementById('seekBuffer').style.width = Math.min(100, (bEnd / dur) * 100) + '%';
+    }
+    renderSubtitleAt(cur);
+  });
+
+  // Unified Pointer Events on Stage (single tap persistent toggle, double-tap ±10s, long-press 2x, left brightness, right volume)
+  let pDown = false, pStartX = 0, pStartY = 0, pMode = null, pStartVal = 0;
+  let lastTapTime = 0, lastTapX = 0, longPressTimer = null, prevSpeedBeforeHold = 1.0, brightness = 100;
+  const DEADZONE = 16;
+
+  gestureLayer.addEventListener('pointerdown', (e) => {
+    ensureAudioGraph();
+    pDown = true; pStartX = e.clientX; pStartY = e.clientY; pMode = null;
+    const rect = gestureLayer.getBoundingClientRect();
+    const isRight = (e.clientX - rect.left) > rect.width * 0.5;
+    pStartVal = isRight ? prefs.volume : brightness;
+    gestureLayer.setPointerCapture(e.pointerId);
+
+    clearTimeout(longPressTimer);
+    longPressTimer = setTimeout(() => {
+      if (pDown && !pMode) {
+        pMode = 'hold2x';
+        prevSpeedBeforeHold = video.playbackRate;
+        video.playbackRate = 2.0;
+        showOsd('2x Speed ▸▸');
+      }
+    }, 520);
+  });
+
+  gestureLayer.addEventListener('pointermove', (e) => {
+    if (!pDown) return;
+    const dx = e.clientX - pStartX;
+    const dy = e.clientY - pStartY;
+    if (!pMode && Math.hypot(dx, dy) > DEADZONE) {
+      clearTimeout(longPressTimer);
+      if (Math.abs(dy) > Math.abs(dx)) {
+        const rect = gestureLayer.getBoundingClientRect();
+        pMode = (pStartX - rect.left) > rect.width * 0.5 ? 'vol' : 'bri';
+      }
+    }
+    if (pMode === 'vol') {
+      const delta = (-dy / 220) * 140;
+      prefs.volume = Math.round(Math.max(0, Math.min(200, pStartVal + delta)));
+      applyAudioSettings();
+      showOsd(`Volume ${prefs.volume}%`);
+    } else if (pMode === 'bri') {
+      const delta = (-dy / 220) * 90;
+      brightness = Math.round(Math.max(20, Math.min(100, pStartVal + delta)));
+      video.style.filter = `brightness(${brightness}%)`;
+      showOsd(`Brightness ${brightness}%`);
+    }
+  });
+
+  gestureLayer.addEventListener('pointerup', (e) => {
+    clearTimeout(longPressTimer);
+    if (pMode === 'hold2x') {
+      video.playbackRate = prevSpeedBeforeHold;
+      pDown = false; pMode = null;
+      return;
+    }
+    if (pMode === 'vol') savePrefs();
+    const wasTap = !pMode;
+    pDown = false; pMode = null;
+    if (!wasTap) return;
+
+    const now = Date.now();
+    const rect = gestureLayer.getBoundingClientRect();
+    const isRight = (e.clientX - rect.left) > rect.width * 0.5;
+    if (now - lastTapTime < 280 && Math.abs(e.clientX - lastTapX) < 120) {
+      lastTapTime = 0;
+      if (isRight) { video.currentTime = Math.min(video.duration || 1e9, video.currentTime + 10); showOsd('+10s ▸▸'); }
+      else { video.currentTime = Math.max(0, video.currentTime - 10); showOsd('◂◂ -10s'); }
+    } else {
+      lastTapTime = now; lastTapX = e.clientX;
+      setTimeout(() => {
+        if (lastTapTime === now) setHudVisible(!hudVisible);
+      }, 250);
+    }
+  });
+  gestureLayer.addEventListener('pointercancel', () => { clearTimeout(longPressTimer); pDown = false; pMode = null; });
+
+  // Drawers
+  function toggleDrawer(id) {
+    ['settingsDrawer', 'explorerDrawer'].forEach(d => {
+      const el = document.getElementById(d);
+      if (d === id) el.classList.toggle('open'); else el.classList.remove('open');
+    });
+  }
+  document.getElementById('btnSettings').onclick = () => toggleDrawer('settingsDrawer');
+  document.getElementById('btnCC').onclick = () => toggleDrawer('settingsDrawer');
+  document.getElementById('btnExplorer').onclick = () => { toggleDrawer('explorerDrawer'); loadExplorer(currentPath); };
+  document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => document.getElementById(b.dataset.close).classList.remove('open'));
+
+  // EQ, Speed, Buffer chips
+  document.querySelectorAll('#eqRow .chip').forEach(b => b.onclick = () => {
+    ensureAudioGraph();
+    prefs.eq = b.dataset.eq;
+    applyAudioSettings(); savePrefs();
+    showOsd('EQ: ' + b.textContent);
+  });
+  document.querySelectorAll('#speedRow .chip').forEach(b => b.onclick = () => applySpeed(Number(b.dataset.spd)));
+  document.querySelectorAll('#bufRow .chip').forEach(b => b.onclick = () => {
+    prefs.bufferProfile = b.dataset.buf;
+    document.querySelectorAll('#bufRow .chip').forEach(x => x.classList.toggle('active', x === b));
+    savePrefs();
+  });
+
+  // Jump to HH:MM:SS
+  document.getElementById('jumpBtn').onclick = () => {
+    const parts = (document.getElementById('jumpInput').value || '').trim().split(':').map(Number);
+    let sec = 0;
+    if (parts.length === 3) sec = parts[0]*3600 + parts[1]*60 + parts[2];
+    else if (parts.length === 2) sec = parts[0]*60 + parts[1];
+    else if (parts.length === 1) sec = parts[0];
+    if (isFinite(sec) && sec >= 0) { video.currentTime = sec; showOsd('Jumped ' + fmtTime(sec)); }
+  };
+
+  // Subtitles (.SRT / .VTT + UTF-8 / Windows-1256)
+  let cues = [];
+  function applySubtitleStyles() {
+    document.documentElement.style.setProperty('--sub-size', prefs.subSize + 'px');
+    document.documentElement.style.setProperty('--sub-color', prefs.subColor);
+    document.documentElement.style.setProperty('--sub-bg-alpha', prefs.subBg);
+    document.getElementById('subSizeRange').value = prefs.subSize;
+    document.getElementById('subSizeLbl').textContent = prefs.subSize + 'px';
+    document.getElementById('subBgRange').value = Math.round(prefs.subBg * 100);
+    document.getElementById('subBgLbl').textContent = Math.round(prefs.subBg * 100) + '%';
+    document.getElementById('subSyncLbl').textContent = (prefs.subOffsetMs / 1000).toFixed(1) + 's';
+    document.getElementById('encUtf8').classList.toggle('active', prefs.subEncoding === 'UTF-8');
+    document.getElementById('encWin1256').classList.toggle('active', prefs.subEncoding === 'windows-1256');
+    document.querySelectorAll('#subColorRow .chip').forEach(b => b.classList.toggle('active', b.dataset.sc === prefs.subColor));
+  }
+  applySubtitleStyles();
+
+  function parseSrtTime(t) {
+    const m = t.trim().match(/(\d+):(\d+):(\d+)[,.](\d+)/);
+    return m ? (+m[1])*3600 + (+m[2])*60 + (+m[3]) + (+m[4])/1000 : 0;
+  }
+  function parseSubs(text) {
+    const blocks = text.replace(/\r/g,'').replace(/^WEBVTT\s*/,'').split(/\n\n+/);
+    const out = [];
+    for (const b of blocks) {
+      const lines = b.split('\n').filter(Boolean);
+      const tIdx = lines.findIndex(l => l.includes('-->'));
+      if (tIdx < 0) continue;
+      const [s, e] = lines[tIdx].split('-->');
+      out.push({ start: parseSrtTime(s), end: parseSrtTime(e), text: lines.slice(tIdx + 1).join('\n').replace(/<[^>]+>/g,'') });
+    }
+    return out;
+  }
+  function renderSubtitleAt(sec) {
+    if (!cues.length) { subBox.style.display = 'none'; return; }
+    const adj = sec + (prefs.subOffsetMs / 1000);
+    const hit = cues.find(c => adj >= c.start && adj <= c.end);
+    if (hit) { subBox.textContent = hit.text; subBox.style.display = 'block'; }
+    else subBox.style.display = 'none';
+  }
+  let lastSubBuffer = null;
+  function decodeSubBuffer() {
+    if (!lastSubBuffer) return;
+    try {
+      const dec = new TextDecoder(prefs.subEncoding);
+      cues = parseSubs(dec.decode(lastSubBuffer));
+      showOsd(`Loaded ${cues.length} subs (${prefs.subEncoding})`);
+    } catch (_) {}
+  }
+  document.getElementById('loadSubBtn').onclick = () => document.getElementById('subFileInput').click();
+  document.getElementById('subFileInput').onchange = async (e) => {
+    const f = e.target.files?.[0]; if (!f) return;
+    lastSubBuffer = await f.arrayBuffer();
+    decodeSubBuffer();
+  };
+  document.getElementById('encUtf8').onclick = () => { prefs.subEncoding = 'UTF-8'; applySubtitleStyles(); decodeSubBuffer(); savePrefs(); };
+  document.getElementById('encWin1256').onclick = () => { prefs.subEncoding = 'windows-1256'; applySubtitleStyles(); decodeSubBuffer(); savePrefs(); };
+  document.getElementById('subSizeRange').oninput = (e) => { prefs.subSize = Number(e.target.value); applySubtitleStyles(); savePrefs(); };
+  document.getElementById('subBgRange').oninput = (e) => { prefs.subBg = Number(e.target.value) / 100; applySubtitleStyles(); savePrefs(); };
+  document.querySelectorAll('#subColorRow .chip').forEach(b => b.onclick = () => { prefs.subColor = b.dataset.sc; applySubtitleStyles(); savePrefs(); });
+  document.getElementById('subSyncMinus').onclick = () => { prefs.subOffsetMs -= 500; applySubtitleStyles(); savePrefs(); };
+  document.getElementById('subSyncPlus').onclick = () => { prefs.subOffsetMs += 500; applySubtitleStyles(); savePrefs(); };
+
+  // Sandboxed Remote Explorer + Next/Prev + 5s Auto-Play Next
+  async function loadExplorer(relPath) {
+    currentPath = relPath || '';
+    document.getElementById('expPath').textContent = '/' + currentPath;
+    const listEl = document.getElementById('expList');
+    listEl.innerHTML = '<div style="font-size:12px;color:#94a3b8;">Loading…</div>';
+    try {
+      const r = await fetch(`/api/files?token=${TOKEN}&path=${encodeURIComponent(currentPath)}`);
+      const d = await r.json();
+      listEl.innerHTML = '';
+      playlistItems = (d.items || []).filter(i => !i.isDir && ['mp4','mkv','webm','mov','ts','m3u8'].includes(i.ext));
+      for (const item of (d.items || [])) {
+        const row = document.createElement('div');
+        row.className = 'file-row';
+        row.innerHTML = `<div class="file-info"><div class="file-name">${item.isDir ? '📁 ' : '🎬 '}${item.name}</div><div class="file-size">${item.isDir ? 'Folder' : fmtBytes(item.size)}</div></div>`;
+        if (item.isDir) {
+          row.onclick = () => loadExplorer(item.path);
+        } else {
+          const actions = document.createElement('div');
+          actions.style.display = 'flex'; actions.style.gap = '6px';
+          const playBtn = document.createElement('button');
+          playBtn.className = 'chip active'; playBtn.textContent = 'Play';
+          playBtn.onclick = (ev) => {
+            ev.stopPropagation();
+            currentPlaylistIdx = playlistItems.findIndex(x => x.path === item.path);
+            loadMedia(`/api/stream?token=${TOKEN}&path=${encodeURIComponent(item.path)}`, item.name, item.ext === 'm3u8');
+            document.getElementById('explorerDrawer').classList.remove('open');
+          };
+          const dlBtn = document.createElement('a');
+          dlBtn.className = 'chip'; dlBtn.textContent = '↓';
+          dlBtn.href = `/api/download?token=${TOKEN}&path=${encodeURIComponent(item.path)}`;
+          dlBtn.onclick = (ev) => ev.stopPropagation();
+          actions.append(playBtn, dlBtn);
+          row.append(actions);
+        }
+        listEl.append(row);
+      }
+    } catch (_) {
+      listEl.innerHTML = '<div style="font-size:12px;color:#f87171;">Unable to load folder</div>';
+    }
+  }
+  document.getElementById('expUpBtn').onclick = () => {
+    const parts = currentPath.split('/').filter(Boolean);
+    parts.pop();
+    loadExplorer(parts.join('/'));
+  };
+
+  function playIndex(idx) {
+    if (idx < 0 || idx >= playlistItems.length) return;
+    currentPlaylistIdx = idx;
+    const item = playlistItems[idx];
+    loadMedia(`/api/stream?token=${TOKEN}&path=${encodeURIComponent(item.path)}`, item.name, item.ext === 'm3u8');
+  }
+  document.getElementById('prevEpBtn').onclick = () => playIndex(currentPlaylistIdx - 1);
+  document.getElementById('nextEpBtn').onclick = () => playIndex(currentPlaylistIdx + 1);
+
+  let autoNextTimer = null, autoNextSec = 5;
+  video.addEventListener('ended', () => {
+    if (currentPlaylistIdx >= 0 && currentPlaylistIdx + 1 < playlistItems.length) {
+      const next = playlistItems[currentPlaylistIdx + 1];
+      const banner = document.getElementById('autoNextBanner');
+      document.getElementById('autoNextTitle').textContent = next.name;
+      autoNextSec = 5;
+      document.getElementById('autoNextPlay').textContent = `Play (${autoNextSec})`;
+      banner.classList.add('show');
+      clearInterval(autoNextTimer);
+      autoNextTimer = setInterval(() => {
+        autoNextSec--;
+        document.getElementById('autoNextPlay').textContent = `Play (${autoNextSec})`;
+        if (autoNextSec <= 0) {
+          clearInterval(autoNextTimer); banner.classList.remove('show');
+          playIndex(currentPlaylistIdx + 1);
+        }
+      }, 1000);
+      document.getElementById('autoNextPlay').onclick = () => { clearInterval(autoNextTimer); banner.classList.remove('show'); playIndex(currentPlaylistIdx + 1); };
+      document.getElementById('autoNextCancel').onclick = () => { clearInterval(autoNextTimer); banner.classList.remove('show'); };
+    }
+  });
+
+  // Live Phone Battery + Low-Battery Warning (<15% unplugged)
+  async function pollBattery() {
+    try {
+      const r = await fetch(`/api/battery?token=${TOKEN}`);
+      const d = await r.json();
+      const pill = document.getElementById('batteryPill');
+      document.getElementById('batteryText').textContent = (d.charging ? '⚡ ' : '🔋 ') + d.level + '%';
+      const isLow = d.level < 15 && !d.charging;
+      pill.classList.toggle('low', isLow);
+      const toast = document.getElementById('lowBatToast');
+      if (isLow) { toast.textContent = `Phone battery low (${d.level}%) — plug in charger`; toast.style.display = 'block'; }
+      else toast.style.display = 'none';
+    } catch (_) {}
+  }
+
+  // Live Stream Telemetry (LIVE • % • MB/s + Wi-Fi/Hotspot + Diagnostics)
+  async function pollLive() {
+    try {
+      const r = await fetch(`/api/live?token=${TOKEN}`);
+      const d = await r.json();
+      const mbps = (d.speedBytesPerSec || 0) / 1048576;
+      const pct = Number(d.percent || 0).toFixed(1);
+      document.getElementById('modeChip').textContent = d.mode || '__MODE_LABEL__';
+      document.getElementById('liveText').textContent = d.isLive
+        ? `LIVE • ${pct}% • ${mbps.toFixed(2)} MB/s`
+        : `${fmtBytes(d.downloadedBytes)} • READY`;
+      const res = (video.videoWidth && video.videoHeight) ? `${video.videoWidth}×${video.videoHeight}` : '—';
+      document.getElementById('diagBox').innerHTML =
+        `Resolution: ${res}<br>` +
+        `Downloaded: ${fmtBytes(d.downloadedBytes)} / ${fmtBytes(d.totalBytes)} (${pct}%)<br>` +
+        `Transfer Speed: ${mbps.toFixed(2)} MB/s<br>` +
+        `Pre-Buffer: ${d.preBufferPercent || PREBUFFER_PCT}% • Mode: ${d.mode}<br>` +
+        `Buffer Profile: ${prefs.bufferProfile} • Speed: ${prefs.speed}x`;
+    } catch (_) {}
+  }
+
+  pollBattery(); pollLive();
+  setInterval(pollBattery, 15000);
+  setInterval(pollLive, 2500);
+})();
 </script>
 </body>
 </html>

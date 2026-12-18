@@ -70,27 +70,27 @@ jobs:
             export STORE_PASSWORD="$KEYSTORE_PASSWORD"
             export KEY_PASSWORD="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
             $GRADLE_CMD :app:assembleRelease --no-daemon
-            cp app/build/outputs/apk/release/*.apk QDM-v1.0.0.apk
+            cp app/build/outputs/apk/release/*.apk QDM-v1.1.0.apk
           else
             $GRADLE_CMD :app:assembleDebug --no-daemon
-            cp app/build/outputs/apk/debug/*.apk QDM-v1.0.0.apk
+            cp app/build/outputs/apk/debug/*.apk QDM-v1.1.0.apk
           fi
-          ls -lh QDM-v1.0.0.apk
+          ls -lh QDM-v1.1.0.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: QDM-v1.0.0.apk
-          path: QDM-v1.0.0.apk
+          name: QDM-v1.1.0.apk
+          path: QDM-v1.1.0.apk
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: QDM v1.0.0
+          tag_name: v1.1.0
+          name: QDM v1.1.0
           body: |
-            Automated build for **QDM** (`com.qdm.downloadmanager.android`, `arm64-v8a`, `versionCode = 1`).
+            Automated build for **QDM** (`com.qdm.downloadmanager.android`, `arm64-v8a`, `versionCode = 2`).
             Installs side-by-side next to VDM.
-          files: QDM-v1.0.0.apk
+          files: QDM-v1.1.0.apk
           fail_on_unmatched_files: true
           make_latest: true

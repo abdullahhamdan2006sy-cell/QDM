@@ -112,10 +112,12 @@ object HlsPlaylistParser {
         val sizes = mutableListOf<Long>()
         for (idx in indices) {
             runCatching {
-                val req = Request.Builder().url(segments[idx].uri).head().apply {
-                    headers.forEach { (k, v) -> header(k, v) }
-                }.build()
-                HttpClientProvider.probeClient.newCall(req).execute().use { resp ->
+                HttpClientProvider.executeWithHeaderForwarding(
+                    client = HttpClientProvider.probeClient,
+                    url = segments[idx].uri,
+                    method = "HEAD",
+                    headers = headers
+                ).use { resp ->
                     val len = resp.header("Content-Length")?.toLongOrNull() ?: -1L
                     if (resp.isSuccessful && len > 0L) sizes += len
                 }
@@ -144,11 +146,13 @@ object HlsPlaylistParser {
     }
 
     private fun fetchText(url: String, headers: Map<String, String>): String {
-        val req = Request.Builder().url(url).get().apply {
-            headers.forEach { (k, v) -> header(k, v) }
-        }.build()
-        HttpClientProvider.sharedClient.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code} fetching HLS playlist")
+        HttpClientProvider.executeWithHeaderForwarding(
+            client = HttpClientProvider.sharedClient,
+            url = url,
+            method = "GET",
+            headers = headers
+        ).use { resp ->
+            if (!resp.isSuccessful) throw IllegalStateException(DownloadTelemetry.explainHttpCode(resp.code))
             return resp.body?.string() ?: throw IllegalStateException("Empty HLS playlist body")
         }
     }

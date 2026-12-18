@@ -147,7 +147,52 @@
     <string name="settings_notifications">السماح بالإشعارات</string>
     <string name="settings_error_log">سجل الأخطاء والتشخيص</string>
     <string name="settings_log_exported">تم تصدير السجل إلى %1$s</string>
-    <string name="settings_about">QDM v1.0.0 • arm64-v8a • تثبيت مستقل</string>
+    <string name="settings_about">QDM v1.1.0 • com.qdm.downloadmanager.android</string>
+
+    <!-- v1.1.0 New Strings -->
+    <string name="status_connecting">جارٍ الاتصال…</string>
+    <string name="card_threads_active">%1$d خيوط</string>
+    <string name="action_edit_url_headers">تعديل الرابط / الترويسات</string>
+    <string name="edit_url_headers_title">تعديل الرابط وترويسات HTTP</string>
+    <string name="edit_headers_hint">الترويسات (سطر لكل ترويسة: Key: Value)</string>
+    <string name="action_save_and_retry">حفظ وإعادة المحاولة</string>
+    <string name="action_forward">تقدم</string>
+    <string name="action_stop">إيقاف</string>
+    <string name="browser_home">الرئيسية</string>
+    <string name="browser_bookmarks">الإشارات المرجعية</string>
+    <string name="browser_add_bookmark">إضافة إشارة</string>
+    <string name="browser_grabber">التقاط الوسائط</string>
+    <string name="browser_media_found">تم العثور على %1$d وسائط</string>
+    <string name="settings_wifi_only">التحميل عبر Wi-Fi فقط</string>
+    <string name="settings_force_single_stream">إجبار الاتصال المفرد (بدون تجزئة)</string>
+    <string name="settings_storage_location">مجلد الحفظ</string>
+    <string name="settings_section_streaming">البث والإرسال</string>
+    <string name="settings_stream_port">منفذ خادم LAN (1024–65535)</string>
+    <string name="settings_prebuffer_pct">نسبة التحميل المسبق</string>
+    <string name="settings_stream_keep_alive">اتصالات HTTP Keep-Alive</string>
+    <string name="settings_keep_awake_cast">إبقاء الشاشة مضاءة أثناء البث</string>
+    <string name="settings_section_player">مشغل الفيديو</string>
+    <string name="settings_default_speed">سرعة التشغيل الافتراضية</string>
+    <string name="settings_default_boost">تضخيم الصوت الافتراضي</string>
+    <string name="settings_default_aspect">نسبة الأبعاد الافتراضية</string>
+    <string name="settings_auto_resume_playback">استئناف تلقائي من آخر نقطة</string>
+    <string name="settings_burned_in_autoscale">تحجيم تلقائي للترجمة المدمجة</string>
+    <string name="settings_subtitle_size">حجم خط الترجمة</string>
+    <string name="settings_subtitle_encoding">ترميز الترجمة</string>
+    <string name="settings_subtitle_bg_opacity">شفافية خلفية الترجمة</string>
+    <string name="settings_section_appearance">المظهر واللغة</string>
+    <string name="settings_theme_accent">لون الواجهة</string>
+    <string name="accent_indigo_violet">نيلي / بنفسجي</string>
+    <string name="accent_emerald_cyan">زمردي / سماوي</string>
+    <string name="accent_electric_blue">أزرق كهربائي</string>
+    <string name="settings_liquid_glass">تأثير الزجاج السائل الناعم</string>
+    <string name="settings_section_browser_storage">المتصفح والتخزين</string>
+    <string name="settings_search_engine">محرك البحث الافتراضي</string>
+    <string name="settings_clear_browser">مسح ذاكرة وملفات تعريف المتصفح</string>
+    <string name="settings_browser_cleared">تم مسح ذاكرة وملفات المتصفح</string>
+    <string name="settings_reset_all">إعادة ضبط الإعدادات</string>
+    <string name="settings_reset_confirm_body">هل تريد استعادة جميع إعدادات QDM الافتراضية؟ لن يتم حذف تحميلاتك.</string>
+    <string name="settings_reset_done">تمت استعادة الإعدادات الافتراضية</string>
 
     <!-- Notifications -->
     <string name="notif_channel_downloads">التحميلات النشطة</string>

@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -37,6 +38,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -57,16 +59,22 @@ import com.qdm.downloadmanager.android.ui.theme.AmberContainer
 import com.qdm.downloadmanager.android.ui.theme.AmberWarn
 import com.qdm.downloadmanager.android.ui.theme.CoralContainer
 import com.qdm.downloadmanager.android.ui.theme.CoralError
-import com.qdm.downloadmanager.android.ui.theme.ElectricBlue
-import com.qdm.downloadmanager.android.ui.theme.ElectricBlueBright
-import com.qdm.downloadmanager.android.ui.theme.ElectricBlueContainer
 import com.qdm.downloadmanager.android.ui.theme.EmeraldContainer
 import com.qdm.downloadmanager.android.ui.theme.EmeraldPrimary
+import com.qdm.downloadmanager.android.ui.theme.GlassCardBorder
+import com.qdm.downloadmanager.android.ui.theme.GlassCardFill
+import com.qdm.downloadmanager.android.ui.theme.IndigoBright
+import com.qdm.downloadmanager.android.ui.theme.IndigoContainer
+import com.qdm.downloadmanager.android.ui.theme.IndigoPrimary
 import com.qdm.downloadmanager.android.ui.theme.JetBrainsMonoFamily
+import com.qdm.downloadmanager.android.ui.theme.LocalLiquidGlass
 import com.qdm.downloadmanager.android.ui.theme.ObsidianBorder
 import com.qdm.downloadmanager.android.ui.theme.ObsidianSurface
 import com.qdm.downloadmanager.android.ui.theme.ObsidianSurfaceHighest
+import com.qdm.downloadmanager.android.ui.theme.TextMuted
 import com.qdm.downloadmanager.android.ui.theme.TextSecondary
+import com.qdm.downloadmanager.android.ui.theme.VioletBright
+import com.qdm.downloadmanager.android.ui.theme.VioletContainer
 import java.io.File
 import java.util.Locale
 
@@ -81,12 +89,21 @@ fun DownloadCard(
     onRefreshLink: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val glassOn = LocalLiquidGlass.current
     val status = live?.status ?: task.statusEnum
     val downloaded = live?.downloadedBytes ?: task.downloadedBytes
     val total = live?.totalBytes ?: task.totalBytes
     val isEstimated = live?.isEstimatedTotal ?: task.isEstimatedTotal
-    val speed = live?.speedBytesPerSec ?: task.speedBytesPerSec
-    val eta = live?.etaSeconds ?: task.etaSeconds
+
+    // ZERO fake metrics: strictly require real downloaded bytes before displaying threads, speed, or ETA
+    val isActuallyTransferring = downloaded > 0L && status == DownloadStatus.DOWNLOADING
+    val speed = if (isActuallyTransferring) (live?.speedBytesPerSec ?: task.speedBytesPerSec).coerceAtLeast(0L) else 0L
+    val eta = if (isActuallyTransferring && speed > 0L) (live?.etaSeconds ?: task.etaSeconds) else -1L
+    val activeThreads = if (isActuallyTransferring) (live?.activeThreads ?: task.threads).coerceAtLeast(0) else 0
+    val isConnecting = status == DownloadStatus.PROBING ||
+        (status == DownloadStatus.QUEUED) ||
+        (status == DownloadStatus.DOWNLOADING && downloaded <= 0L)
+
     val doneSegs = live?.completedSegments ?: task.completedSegments
     val totalSegs = live?.totalSegments ?: task.totalSegments
     val progress = FormatUtils.formatPercent(downloaded, total)
@@ -98,31 +115,44 @@ fun DownloadCard(
         f.exists() && f.length() > 64 * 1024L
     }.getOrDefault(false)
 
-    val (statusLabel, statusFg, statusBg) = when (status) {
-        DownloadStatus.DOWNLOADING -> Triple(stringResource(R.string.status_downloading), EmeraldPrimary, EmeraldContainer)
-        DownloadStatus.QUEUED -> Triple(stringResource(R.string.status_queued), ElectricBlueBright, ElectricBlueContainer)
-        DownloadStatus.PROBING -> Triple(stringResource(R.string.status_probing), ElectricBlueBright, ElectricBlueContainer)
-        DownloadStatus.REMUXING -> Triple(stringResource(R.string.status_remuxing), AmberWarn, AmberContainer)
-        DownloadStatus.PAUSED -> Triple(stringResource(R.string.status_paused), TextSecondary, ObsidianSurfaceHighest)
-        DownloadStatus.COMPLETED -> Triple(stringResource(R.string.status_completed), EmeraldPrimary, EmeraldContainer)
-        DownloadStatus.FAILED -> Triple(stringResource(R.string.status_failed), CoralError, CoralContainer)
-        DownloadStatus.WAITING_REFRESH -> Triple(stringResource(R.string.status_waiting_refresh), AmberWarn, AmberContainer)
+    val (statusLabel, statusFg, statusBg) = when {
+        status == DownloadStatus.PROBING || (status == DownloadStatus.DOWNLOADING && downloaded <= 0L) ->
+            Triple(stringResource(R.string.status_connecting), IndigoBright, IndigoContainer)
+        status == DownloadStatus.DOWNLOADING ->
+            Triple(stringResource(R.string.status_downloading), EmeraldPrimary, EmeraldContainer)
+        status == DownloadStatus.QUEUED ->
+            Triple(stringResource(R.string.status_queued), IndigoBright, IndigoContainer)
+        status == DownloadStatus.REMUXING ->
+            Triple(stringResource(R.string.status_remuxing), AmberWarn, AmberContainer)
+        status == DownloadStatus.PAUSED ->
+            Triple(stringResource(R.string.status_paused), TextSecondary, ObsidianSurfaceHighest)
+        status == DownloadStatus.COMPLETED ->
+            Triple(stringResource(R.string.status_completed), EmeraldPrimary, EmeraldContainer)
+        status == DownloadStatus.FAILED ->
+            Triple(stringResource(R.string.status_failed), CoralError, CoralContainer)
+        else ->
+            Triple(stringResource(R.string.status_waiting_refresh), AmberWarn, AmberContainer)
+    }
+
+    val shape = RoundedCornerShape(20.dp)
+    val cardBorder = if (glassOn) {
+        Brush.linearGradient(listOf(GlassCardBorder, Color(0x18FFFFFF)))
+    } else {
+        Brush.linearGradient(listOf(ObsidianBorder, ObsidianBorder))
     }
 
     Card(
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
+        shape = shape,
+        colors = CardDefaults.cardColors(containerColor = if (glassOn) GlassCardFill else ObsidianSurface),
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, ObsidianBorder, RoundedCornerShape(18.dp))
-            .clip(RoundedCornerShape(18.dp))
+            .border(1.dp, cardBorder, shape)
+            .clip(shape)
             .clickable(onClick = onCardClick)
             .testTag("download_card_${task.id}")
     ) {
-        // Strict LTR isolation inside card so Arabic UI never overlaps filenames, sizes, speeds, or segments
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-                // Row 1: Filename, status/format badges, Play/Pause & Overflow
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
@@ -131,23 +161,31 @@ fun DownloadCard(
                         Text(
                             text = task.title,
                             style = MaterialTheme.typography.titleMedium.copy(
-                                textDirection = TextDirection.ContentOrLtr
+                                textDirection = TextDirection.ContentOrLtr,
+                                fontWeight = FontWeight.SemiBold
                             ),
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Spacer(Modifier.height(5.dp))
+                        Spacer(Modifier.height(6.dp))
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             StatusBadge(statusLabel, statusFg, statusBg)
-                            StatusBadge(ext, ElectricBlueBright, ElectricBlueContainer)
+                            StatusBadge(ext, VioletBright, VioletContainer)
                             if (task.kindEnum == DownloadKind.HLS_STREAM) {
                                 StatusBadge("HLS", EmeraldPrimary, EmeraldContainer)
                             } else if (task.kindEnum == DownloadKind.YTDLP_MEDIA) {
                                 StatusBadge("YT", AmberWarn, AmberContainer)
+                            }
+                            if (activeThreads > 0) {
+                                StatusBadge(
+                                    stringResource(R.string.card_threads_active, activeThreads),
+                                    IndigoBright,
+                                    IndigoContainer
+                                )
                             }
                         }
                     }
@@ -163,13 +201,22 @@ fun DownloadCard(
                             Icon(
                                 imageVector = when {
                                     status == DownloadStatus.WAITING_REFRESH -> Icons.Default.Refresh
+                                    status == DownloadStatus.FAILED -> Icons.Default.Refresh
                                     status.isActive -> Icons.Default.Pause
                                     else -> Icons.Default.PlayArrow
                                 },
                                 contentDescription = stringResource(
-                                    if (status.isActive) R.string.action_pause else R.string.action_resume
+                                    when {
+                                        status == DownloadStatus.FAILED -> R.string.action_retry
+                                        status.isActive -> R.string.action_pause
+                                        else -> R.string.action_resume
+                                    }
                                 ),
-                                tint = if (status.isActive) AmberWarn else EmeraldPrimary
+                                tint = when {
+                                    status == DownloadStatus.FAILED -> CoralError
+                                    status.isActive -> AmberWarn
+                                    else -> EmeraldPrimary
+                                }
                             )
                         }
                     }
@@ -187,25 +234,34 @@ fun DownloadCard(
 
                 Spacer(Modifier.height(10.dp))
 
-                // Full-width progress bar
-                LinearProgressIndicator(
-                    progress = { if (status == DownloadStatus.COMPLETED) 1f else progress },
-                    color = when (status) {
-                        DownloadStatus.FAILED -> CoralError
-                        DownloadStatus.WAITING_REFRESH, DownloadStatus.REMUXING -> AmberWarn
-                        DownloadStatus.COMPLETED -> EmeraldPrimary
-                        else -> ElectricBlue
-                    },
-                    trackColor = ObsidianSurfaceHighest,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                        .clip(CircleShape)
-                )
+                if (isConnecting && downloaded <= 0L) {
+                    LinearProgressIndicator(
+                        color = IndigoPrimary,
+                        trackColor = ObsidianSurfaceHighest,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(CircleShape)
+                    )
+                } else {
+                    LinearProgressIndicator(
+                        progress = { if (status == DownloadStatus.COMPLETED) 1f else progress },
+                        color = when (status) {
+                            DownloadStatus.FAILED -> CoralError
+                            DownloadStatus.WAITING_REFRESH, DownloadStatus.REMUXING -> AmberWarn
+                            DownloadStatus.COMPLETED -> EmeraldPrimary
+                            else -> MaterialTheme.colorScheme.primary
+                        },
+                        trackColor = ObsidianSurfaceHighest,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(CircleShape)
+                    )
+                }
 
                 Spacer(Modifier.height(8.dp))
 
-                // Row 2: Live 3-decimal counter, %, speed, ETA, and full segment count (never truncated!)
                 val sizeLine = buildString {
                     append(FormatUtils.formatBytes3Decimal(downloaded))
                     if (total > 0L) {
@@ -226,42 +282,84 @@ fun DownloadCard(
                         fontWeight = FontWeight.Medium
                     )
                     Text(
-                        text = if (status == DownloadStatus.COMPLETED) "100.0%" else FormatUtils.formatPercentLabel(downloaded, total),
+                        text = when {
+                            status == DownloadStatus.COMPLETED -> "100.0%"
+                            downloaded <= 0L && status != DownloadStatus.FAILED -> "—"
+                            else -> FormatUtils.formatPercentLabel(downloaded, total)
+                        },
                         fontFamily = JetBrainsMonoFamily,
                         fontSize = 11.sp,
-                        color = EmeraldPrimary,
+                        color = if (status == DownloadStatus.COMPLETED) EmeraldPrimary else IndigoBright,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
 
-                if (status.isActive || totalSegs > 0) {
-                    Spacer(Modifier.height(3.dp))
+                val telemetryText = when {
+                    status == DownloadStatus.REMUXING -> stringResource(R.string.status_remuxing)
+                    isConnecting -> stringResource(R.string.status_connecting)
+                    isActuallyTransferring && speed > 0L -> {
+                        val etaText = if (eta >= 0L) FormatUtils.formatEta(eta) else "—"
+                        "${FormatUtils.formatSpeed(speed)} • ETA $etaText"
+                    }
+                    status.isActive -> "—"
+                    else -> ""
+                }
+
+                if (telemetryText.isNotEmpty() || totalSegs > 0) {
+                    Spacer(Modifier.height(4.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (speed > 0L) "${FormatUtils.formatSpeed(speed)} • ETA ${FormatUtils.formatEta(eta)}"
-                            else if (status == DownloadStatus.REMUXING) stringResource(R.string.status_remuxing)
-                            else "",
+                            text = telemetryText,
                             fontFamily = JetBrainsMonoFamily,
                             fontSize = 10.sp,
-                            color = TextSecondary
+                            color = if (isConnecting) IndigoBright else TextSecondary
                         )
                         if (totalSegs > 0) {
                             Text(
                                 text = "Seg $doneSegs/$totalSegs",
                                 fontFamily = JetBrainsMonoFamily,
                                 fontSize = 10.sp,
-                                color = ElectricBlueBright,
+                                color = EmeraldPrimary,
                                 maxLines = 1
                             )
                         }
                     }
                 }
 
-                // Direct Watch Now + Stream to Laptop actions (no need to open player first!)
+                // Clear inline root-cause banner on FAILED state with direct Retry action
+                if (status == DownloadStatus.FAILED && !task.lastError.isNullOrBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(CoralContainer, RoundedCornerShape(10.dp))
+                            .border(1.dp, CoralError.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.ErrorOutline,
+                            contentDescription = null,
+                            tint = CoralError,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = task.lastError,
+                            color = CoralError,
+                            fontSize = 11.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                // Direct Play + Stream to Laptop actions (completed or in-progress videos)
                 if (hasPlayableBytes || (isVideo && downloaded > 0L && task.filePath.isNotBlank())) {
                     Spacer(Modifier.height(10.dp))
                     Row(
@@ -293,8 +391,8 @@ fun DownloadCard(
                             onClick = onStreamToLaptop,
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                             colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = ElectricBlueContainer,
-                                contentColor = ElectricBlueBright
+                                containerColor = IndigoContainer,
+                                contentColor = IndigoBright
                             ),
                             modifier = Modifier
                                 .weight(1f)
@@ -311,6 +409,41 @@ fun DownloadCard(
                             )
                         }
                     }
+                } else if (status == DownloadStatus.FAILED) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilledTonalButton(
+                            onClick = onPlayPause,
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = CoralContainer,
+                                contentColor = CoralError
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("retry_failed_${task.id}")
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.action_retry), maxLines = 1)
+                        }
+                        FilledTonalButton(
+                            onClick = onCardClick,
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = IndigoContainer,
+                                contentColor = IndigoBright
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("edit_failed_${task.id}")
+                        ) {
+                            Text(stringResource(R.string.action_edit_url_headers), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
                 }
             }
         }
@@ -321,8 +454,8 @@ fun DownloadCard(
 private fun StatusBadge(label: String, fg: Color, bg: Color) {
     Box(
         modifier = Modifier
-            .background(bg, RoundedCornerShape(6.dp))
-            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .background(bg, RoundedCornerShape(7.dp))
+            .padding(horizontal = 7.dp, vertical = 2.dp)
     ) {
         Text(
             text = label,

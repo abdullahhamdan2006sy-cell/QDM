@@ -37,6 +37,24 @@ enum class AppLanguage(val tag: String) {
     ARABIC("ar")
 }
 
+enum class AppAccent(val key: String) {
+    INDIGO_VIOLET("indigo_violet"),
+    EMERALD_CYAN("emerald_cyan"),
+    ELECTRIC_BLUE("electric_blue")
+}
+
+enum class SearchEngine(val key: String, val label: String, val queryPrefix: String) {
+    DUCKDUCKGO("duckduckgo", "DuckDuckGo", "https://duckduckgo.com/?kp=1&q="),
+    GOOGLE("google", "Google", "https://www.google.com/search?safe=active&q="),
+    BING("bing", "Bing", "https://www.bing.com/search?adlt=strict&q="),
+    BRAVE("brave", "Brave", "https://search.brave.com/search?safesearch=strict&q=")
+}
+
+enum class SubtitleEncoding(val charsetName: String, val label: String) {
+    UTF8("UTF-8", "UTF-8"),
+    WINDOWS_1256("windows-1256", "Windows-1256 (Arabic)")
+}
+
 data class LiveProgress(
     val taskId: Long,
     val downloadedBytes: Long,
@@ -45,6 +63,8 @@ data class LiveProgress(
     val etaSeconds: Long,
     val completedSegments: Int = 0,
     val totalSegments: Int = 0,
+    val activeThreads: Int = 0,
+    val isConnecting: Boolean = false,
     val status: DownloadStatus = DownloadStatus.DOWNLOADING,
     val isEstimatedTotal: Boolean = false
 )
@@ -61,7 +81,8 @@ data class ProbedMedia(
     val headers: Map<String, String>,
     val secureUri: Boolean = false,
     val folderCategory: String = "Videos",
-    val isDownloadable: Boolean = true
+    val isDownloadable: Boolean = true,
+    val probeError: String? = null
 )
 
 data class YtDlpFormatOption(
@@ -113,4 +134,9 @@ data class SniffedMediaItem(
     val mimeType: String,
     val referer: String,
     val detectedAt: Long = System.currentTimeMillis()
+)
+
+data class BookmarkItem(
+    val title: String,
+    val url: String
 )

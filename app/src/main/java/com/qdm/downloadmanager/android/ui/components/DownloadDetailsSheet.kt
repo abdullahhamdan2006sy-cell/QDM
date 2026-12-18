@@ -22,12 +22,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -38,6 +40,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -61,14 +64,15 @@ import com.qdm.downloadmanager.android.R
 import com.qdm.downloadmanager.android.core.util.FormatUtils
 import com.qdm.downloadmanager.android.core.util.HeaderCodec
 import com.qdm.downloadmanager.android.data.db.DownloadTaskEntity
+import com.qdm.downloadmanager.android.data.model.DownloadStatus
 import com.qdm.downloadmanager.android.data.model.LiveProgress
 import com.qdm.downloadmanager.android.ui.theme.AmberWarn
 import com.qdm.downloadmanager.android.ui.theme.CoralContainer
 import com.qdm.downloadmanager.android.ui.theme.CoralError
-import com.qdm.downloadmanager.android.ui.theme.ElectricBlueContainer
-import com.qdm.downloadmanager.android.ui.theme.ElectricBlueBright
 import com.qdm.downloadmanager.android.ui.theme.EmeraldContainer
 import com.qdm.downloadmanager.android.ui.theme.EmeraldPrimary
+import com.qdm.downloadmanager.android.ui.theme.IndigoBright
+import com.qdm.downloadmanager.android.ui.theme.IndigoContainer
 import com.qdm.downloadmanager.android.ui.theme.JetBrainsMonoFamily
 import com.qdm.downloadmanager.android.ui.theme.ObsidianSurfaceHigh
 import com.qdm.downloadmanager.android.ui.theme.TextSecondary
@@ -81,7 +85,9 @@ fun DownloadDetailsSheet(
     onDismiss: () -> Unit,
     onWatchNow: () -> Unit,
     onStreamToLaptop: () -> Unit,
+    onRetry: () -> Unit,
     onRefreshLink: () -> Unit,
+    onEditLinkAndHeaders: (newUrl: String, headers: Map<String, String>, retryNow: Boolean) -> Unit,
     onConvertFormat: (String) -> Unit,
     onOpenExternally: () -> Unit,
     onDelete: (deleteFile: Boolean) -> Unit
@@ -91,12 +97,16 @@ fun DownloadDetailsSheet(
     var headersExpanded by remember { mutableStateOf(false) }
     var deleteFile by remember { mutableStateOf(true) }
     var selectedConvertExt by remember { mutableStateOf("mp4") }
+    var showEditDialog by remember { mutableStateOf(false) }
 
     val headers = remember(task.headersJson) { HeaderCodec.fromJson(task.headersJson) }
+    val status = live?.status ?: task.statusEnum
     val downloaded = live?.downloadedBytes ?: task.downloadedBytes
     val total = live?.totalBytes ?: task.totalBytes
-    val speed = live?.speedBytesPerSec ?: task.speedBytesPerSec
-    val eta = live?.etaSeconds ?: task.etaSeconds
+    val realActive = downloaded > 0L && status == DownloadStatus.DOWNLOADING
+    val speed = if (realActive) (live?.speedBytesPerSec ?: task.speedBytesPerSec) else 0L
+    val eta = if (realActive && speed > 0L) (live?.etaSeconds ?: task.etaSeconds) else -1L
+    val activeThreads = if (realActive) (live?.activeThreads ?: task.threads) else 0
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
@@ -115,7 +125,7 @@ fun DownloadDetailsSheet(
                 Button(
                     onClick = { onDismiss(); onWatchNow() },
                     colors = ButtonDefaults.buttonColors(containerColor = EmeraldContainer, contentColor = EmeraldPrimary),
-                    modifier = Modifier.weight(1f).testTag("details_watch_now")
+                    modifier = Modifier.weight(1f).height(48.dp).testTag("details_watch_now")
                 ) {
                     Icon(Icons.Default.SmartDisplay, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
@@ -123,8 +133,8 @@ fun DownloadDetailsSheet(
                 }
                 Button(
                     onClick = { onDismiss(); onStreamToLaptop() },
-                    colors = ButtonDefaults.buttonColors(containerColor = ElectricBlueContainer, contentColor = ElectricBlueBright),
-                    modifier = Modifier.weight(1f).testTag("details_stream_laptop")
+                    colors = ButtonDefaults.buttonColors(containerColor = IndigoContainer, contentColor = IndigoBright),
+                    modifier = Modifier.weight(1f).height(48.dp).testTag("details_stream_laptop")
                 ) {
                     Icon(Icons.Default.Cast, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
@@ -185,7 +195,6 @@ fun DownloadDetailsSheet(
                 }
             }
 
-            // Telemetry rows
             DetailRow(stringResource(R.string.details_save_path), task.filePath.ifBlank { task.folderRelativePath })
             DetailRow(
                 stringResource(R.string.details_bytes),
@@ -193,9 +202,9 @@ fun DownloadDetailsSheet(
             )
             DetailRow(
                 stringResource(R.string.details_speed_eta),
-                "${FormatUtils.formatSpeed(speed)} • ETA ${FormatUtils.formatEta(eta)}"
+                if (realActive && speed > 0L) "${FormatUtils.formatSpeed(speed)} • ETA ${FormatUtils.formatEta(eta)}" else "—"
             )
-            DetailRow(stringResource(R.string.details_threads_retries), "${task.threads} / ${task.retries}")
+            DetailRow(stringResource(R.string.details_threads_retries), "$activeThreads / ${task.retries}")
             if (task.durationMs > 0L) {
                 DetailRow(stringResource(R.string.details_duration), FormatUtils.formatDurationMs(task.durationMs))
             }
@@ -206,7 +215,6 @@ fun DownloadDetailsSheet(
                 )
             }
 
-            // Full non-truncated error / FFmpeg stderr + Copy Error
             if (!task.lastError.isNullOrBlank() || !task.ffmpegStderr.isNullOrBlank()) {
                 val combined = buildString {
                     if (!task.lastError.isNullOrBlank()) appendLine(task.lastError)
@@ -244,17 +252,37 @@ fun DownloadDetailsSheet(
 
             HorizontalDivider()
 
-            // Refresh Link (resume without restarting)
+            // Direct Retry + Edit URL / Headers
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                if (status == DownloadStatus.FAILED || status == DownloadStatus.PAUSED) {
+                    Button(
+                        onClick = { onRetry(); onDismiss() },
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("details_retry_button")
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.action_retry), maxLines = 1)
+                    }
+                }
+                OutlinedButton(
+                    onClick = { showEditDialog = true },
+                    modifier = Modifier.weight(1f).height(48.dp).testTag("details_edit_url_headers")
+                ) {
+                    Icon(Icons.Default.Edit, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.action_edit_url_headers), maxLines = 1)
+                }
+            }
+
             OutlinedButton(
                 onClick = { onRefreshLink(); onDismiss() },
-                modifier = Modifier.fillMaxWidth().testTag("details_refresh_link")
+                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("details_refresh_link")
             ) {
                 Icon(Icons.Default.Refresh, contentDescription = null, tint = AmberWarn)
                 Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.action_refresh_link))
             }
 
-            // Convert Format (MP4 / MKV / MOV / MP3)
             Text(stringResource(R.string.action_convert_format), style = MaterialTheme.typography.labelMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf("mp4", "mkv", "mov", "mp3").forEach { fmt ->
@@ -267,7 +295,7 @@ fun DownloadDetailsSheet(
             }
             OutlinedButton(
                 onClick = { onConvertFormat(selectedConvertExt) },
-                modifier = Modifier.fillMaxWidth().testTag("details_convert_format")
+                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("details_convert_format")
             ) {
                 Icon(Icons.Default.SwapHoriz, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
@@ -276,7 +304,7 @@ fun DownloadDetailsSheet(
 
             OutlinedButton(
                 onClick = onOpenExternally,
-                modifier = Modifier.fillMaxWidth().testTag("details_open_external")
+                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("details_open_external")
             ) {
                 Icon(Icons.Default.OpenInNew, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
@@ -290,7 +318,7 @@ fun DownloadDetailsSheet(
             Button(
                 onClick = { onDelete(deleteFile) },
                 colors = ButtonDefaults.buttonColors(containerColor = CoralContainer, contentColor = CoralError),
-                modifier = Modifier.fillMaxWidth().testTag("details_delete_button")
+                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("details_delete_button")
             ) {
                 Icon(Icons.Default.Delete, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
@@ -299,6 +327,72 @@ fun DownloadDetailsSheet(
             Spacer(Modifier.height(6.dp))
         }
     }
+
+    if (showEditDialog) {
+        var editedUrl by remember(task.url) { mutableStateOf(task.url) }
+        var editedHeadersText by remember(task.headersJson) {
+            mutableStateOf(headers.entries.joinToString("\n") { "${it.key}: ${it.value}" })
+        }
+        AlertDialog(
+            onDismissRequest = { showEditDialog = false },
+            title = { Text(stringResource(R.string.edit_url_headers_title)) },
+            text = {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = editedUrl,
+                            onValueChange = { editedUrl = it },
+                            label = { Text(stringResource(R.string.details_url)) },
+                            singleLine = false,
+                            maxLines = 3,
+                            modifier = Modifier.fillMaxWidth().testTag("edit_url_input")
+                        )
+                        OutlinedTextField(
+                            value = editedHeadersText,
+                            onValueChange = { editedHeadersText = it },
+                            label = { Text(stringResource(R.string.edit_headers_hint)) },
+                            singleLine = false,
+                            minLines = 3,
+                            maxLines = 6,
+                            modifier = Modifier.fillMaxWidth().testTag("edit_headers_input")
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val parsedHeaders = parseHeaderLines(editedHeadersText)
+                        showEditDialog = false
+                        onEditLinkAndHeaders(editedUrl.trim(), parsedHeaders, true)
+                        onDismiss()
+                    },
+                    enabled = editedUrl.trim().startsWith("http", ignoreCase = true),
+                    modifier = Modifier.testTag("edit_save_retry_button")
+                ) {
+                    Text(stringResource(R.string.action_save_and_retry))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEditDialog = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
+    }
+}
+
+private fun parseHeaderLines(raw: String): Map<String, String> {
+    val result = linkedMapOf<String, String>()
+    raw.lineSequence().forEach { line ->
+        val idx = line.indexOf(':')
+        if (idx > 0) {
+            val k = line.substring(0, idx).trim()
+            val v = line.substring(idx + 1).trim()
+            if (k.isNotBlank() && v.isNotBlank()) result[k] = v
+        }
+    }
+    return result
 }
 
 @Composable

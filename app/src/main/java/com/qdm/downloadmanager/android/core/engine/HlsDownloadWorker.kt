@@ -1,6 +1,7 @@
 package com.qdm.downloadmanager.android.core.engine
 
 import android.content.Context
+import android.os.SystemClock
 import com.qdm.downloadmanager.android.core.ffmpeg.FfmpegConverter
 import com.qdm.downloadmanager.android.core.net.HttpClientProvider
 import com.qdm.downloadmanager.android.core.util.DiagnosticLogger
@@ -14,15 +15,18 @@ import com.qdm.downloadmanager.android.data.model.LiveProgress
 import com.qdm.downloadmanager.android.data.prefs.QdmSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import javax.crypto.Cipher
@@ -30,11 +34,12 @@ import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * Progressive HLS engine:
- * - Parses and persists real total duration (#EXTINF sum) & HEAD-sampled ~total bytes
- * - Adaptive Watch-Priority Mode: 6-8 parallel segments normally, sequential-first window when watching
- * - Appends completed sequential segments (0, 1, 2, ...) immediately to a visible growing .ts file
- * - Runs bulletproof FFmpeg TS -> MP4/MKV/MOV upon completion
+ * Progressive HLS engine (v1.1.0 hardened):
+ * - Zero fake metrics: uses monotonic elapsedRealtime(), real activeThreads count (0 while connecting)
+ * - 15s 0-byte stall timeout that fails explicitly with root-cause message
+ * - Forwards all headers across redirects for playlist, segments, and AES keys
+ * - Adaptive Watch-Priority Mode + immediate growing .ts append
+ * - Bulletproof FFmpeg TS -> MP4/MKV/MOV upon completion + MediaStore publish
  */
 class HlsDownloadWorker(
     private val context: Context,
@@ -59,50 +64,78 @@ class HlsDownloadWorker(
         val finalTargetFile = File(outDir, "$baseStem.$targetExt")
         val segCacheDir = File(context.cacheDir, "hls_segs/$taskId").apply { mkdirs() }
 
-        dao.updateStatus(taskId, DownloadStatus.PROBING.name)
+        dao.updateStatus(taskId, DownloadStatus.PROBING.name, activeThreads = 0)
+        progressBus.emit(
+            LiveProgress(
+                taskId = taskId,
+                downloadedBytes = initialTask.downloadedBytes,
+                totalBytes = initialTask.totalBytes,
+                speedBytesPerSec = 0L,
+                etaSeconds = -1L,
+                completedSegments = initialTask.completedSegments,
+                totalSegments = initialTask.totalSegments,
+                activeThreads = 0,
+                isConnecting = true,
+                status = DownloadStatus.PROBING,
+                isEstimatedTotal = true
+            )
+        )
+
         dao.updateTask(
             initialTask.copy(
                 filePath = progressiveTsFile.absolutePath,
                 tempFilePath = segCacheDir.absolutePath,
+                threads = 0,
+                speedBytesPerSec = 0L,
+                etaSeconds = -1L,
                 updatedAt = System.currentTimeMillis()
             )
         )
 
         val downloadedBytes = AtomicLong(0L)
+        val bytesReceivedThisSession = AtomicLong(0L)
         val completedSegs = AtomicInteger(0)
+        val activeThreads = AtomicInteger(0)
+        val sessionStartElapsed = SystemClock.elapsedRealtime()
+        val stalledOut = AtomicBoolean(false)
+
         var totalSegs = initialTask.totalSegments
         var estimatedTotal = initialTask.totalBytes
         var totalDurationMs = initialTask.durationMs
         val lastEmitMs = AtomicLong(0L)
         val lastDbMs = AtomicLong(0L)
         val lastSampleBytes = AtomicLong(0L)
-        val lastSampleTime = AtomicLong(System.currentTimeMillis())
+        val lastSampleElapsed = AtomicLong(sessionStartElapsed)
         val smoothedSpeed = AtomicLong(0L)
         val appendMutex = Mutex()
         var nextAppendIndex = 0
 
         fun emitTelemetry(forceDb: Boolean = false, status: DownloadStatus = DownloadStatus.DOWNLOADING) {
-            val now = System.currentTimeMillis()
+            val nowElapsed = SystemClock.elapsedRealtime()
             val cur = downloadedBytes.get()
             val done = completedSegs.get()
-            val dt = now - lastSampleTime.get()
+            val sessionBytes = bytesReceivedThisSession.get()
+            val dt = nowElapsed - lastSampleElapsed.get()
             if (dt >= 400L) {
                 val db = (cur - lastSampleBytes.get()).coerceAtLeast(0L)
-                val inst = db * 1000L / dt
+                val inst = DownloadTelemetry.computeRealSpeed(db, dt)
                 val prev = smoothedSpeed.get()
-                val next = if (prev == 0L) inst else (prev * 65 + inst * 35) / 100
+                val next = if (sessionBytes <= 0L) 0L else if (prev == 0L) inst else (prev * 65 + inst * 35) / 100
                 smoothedSpeed.set(next)
                 lastSampleBytes.set(cur)
-                lastSampleTime.set(now)
+                lastSampleElapsed.set(nowElapsed)
             }
-            if (done >= 3 && totalSegs > 0) {
+            if (done >= 3 && totalSegs > 0 && cur > 0L) {
                 val avgSeg = cur.toDouble() / done
                 estimatedTotal = (avgSeg * totalSegs).toLong()
             }
-            val speed = smoothedSpeed.get()
-            val eta = if (estimatedTotal > cur && speed > 0) (estimatedTotal - cur) / speed else -1L
-            if (forceDb || now - lastEmitMs.get() >= 120L) {
-                lastEmitMs.set(now)
+            val speed = if (sessionBytes > 0L) smoothedSpeed.get() else 0L
+            val eta = DownloadTelemetry.computeRealEta(cur, estimatedTotal, speed)
+            val threadsNow = if (sessionBytes > 0L) activeThreads.get() else 0
+            val connecting = status == DownloadStatus.PROBING || (status == DownloadStatus.DOWNLOADING && sessionBytes <= 0L)
+
+            if (forceDb || nowElapsed - lastEmitMs.get() >= 150L) {
+                lastEmitMs.set(nowElapsed)
                 progressBus.emit(
                     LiveProgress(
                         taskId = taskId,
@@ -112,14 +145,16 @@ class HlsDownloadWorker(
                         etaSeconds = eta,
                         completedSegments = done,
                         totalSegments = totalSegs,
+                        activeThreads = threadsNow,
+                        isConnecting = connecting,
                         status = status,
                         isEstimatedTotal = status != DownloadStatus.COMPLETED
                     )
                 )
             }
-            if (forceDb || now - lastDbMs.get() >= 1500L) {
-                lastDbMs.set(now)
-                kotlinx.coroutines.runBlocking {
+            if (forceDb || nowElapsed - lastDbMs.get() >= 1500L) {
+                lastDbMs.set(nowElapsed)
+                runBlocking {
                     dao.updateProgress(
                         id = taskId,
                         downloaded = cur,
@@ -129,7 +164,8 @@ class HlsDownloadWorker(
                         completedSegs = done,
                         totalSegs = totalSegs,
                         isEstimated = status != DownloadStatus.COMPLETED,
-                        now = now
+                        activeThreads = threadsNow,
+                        now = System.currentTimeMillis()
                     )
                 }
             }
@@ -151,7 +187,6 @@ class HlsDownloadWorker(
                 }
                 dao.insertSegments(entities)
             } else {
-                // Refresh Link case: replace ONLY expired segment URIs while keeping all downloaded segments intact!
                 playlist.segments.forEach { fresh ->
                     dao.updateSegmentUri(taskId, fresh.index, fresh.uri, fresh.keyUri)
                 }
@@ -169,6 +204,7 @@ class HlsDownloadWorker(
                     totalSegments = totalSegs,
                     totalBytes = estimatedTotal,
                     isEstimatedTotal = true,
+                    threads = 0,
                     filePath = progressiveTsFile.absolutePath
                 )
             )
@@ -209,9 +245,9 @@ class HlsDownloadWorker(
                 }
             }
 
-            // Ensure any already-downloaded sequential segments are flushed right away
             flushSequentialTs()
-            dao.updateStatus(taskId, DownloadStatus.DOWNLOADING.name)
+            dao.updateStatus(taskId, DownloadStatus.DOWNLOADING.name, activeThreads = 0)
+            emitTelemetry(forceDb = true, status = DownloadStatus.DOWNLOADING)
 
             val claimMutex = Mutex()
             val inFlight = ConcurrentHashMap.newKeySet<Int>()
@@ -222,7 +258,6 @@ class HlsDownloadWorker(
                 val candidates = pending.values.filter { it.segmentIndex !in inFlight }
                 if (candidates.isEmpty()) return@withLock null
                 val chosen = if (watchSeg >= 0) {
-                    // Sequential-First Window starting from current playback segment (+0, +1, +2...)
                     candidates.filter { it.segmentIndex >= watchSeg }.minByOrNull { it.segmentIndex }
                         ?: candidates.minByOrNull { it.segmentIndex }
                 } else {
@@ -232,61 +267,88 @@ class HlsDownloadWorker(
                 chosen
             }
 
-            val workerCount = settings.threadsPerDownload.coerceIn(2, 8)
-            kotlinx.coroutines.coroutineScope {
-                repeat(workerCount) {
-                    launch(Dispatchers.IO) {
-                        while (isActive) {
-                            val seg = claimNextSegment() ?: break
-                            try {
-                                val rawBytes = fetchSegmentBytes(seg, headers)
-                                val partFile = File(segCacheDir, "seg_${seg.segmentIndex}.ts")
-                                partFile.writeBytes(rawBytes)
-                                dao.markSegmentDownloaded(taskId, seg.segmentIndex, true, rawBytes.size.toLong(), partFile.absolutePath)
-                                segMap[seg.segmentIndex] = seg.copy(
-                                    downloaded = true,
-                                    byteLength = rawBytes.size.toLong(),
-                                    localPath = partFile.absolutePath
-                                )
-                                pending.remove(seg.segmentIndex)
-                                inFlight.remove(seg.segmentIndex)
-                                downloadedBytes.addAndGet(rawBytes.size.toLong())
-                                completedSegs.incrementAndGet()
-                                flushSequentialTs()
-                                emitTelemetry(false)
-                            } catch (ce: CancellationException) {
-                                inFlight.remove(seg.segmentIndex)
-                                throw ce
-                            } catch (err: Throwable) {
-                                inFlight.remove(seg.segmentIndex)
-                                throw err
+            val workerCount = settings.threadsPerDownload.coerceIn(1, 8)
+            coroutineScope {
+                val watchdog = launch(Dispatchers.IO) {
+                    while (isActive && pending.isNotEmpty()) {
+                        delay(1000L)
+                        val elapsed = SystemClock.elapsedRealtime() - sessionStartElapsed
+                        if (DownloadTelemetry.shouldTripStallTimeout(bytesReceivedThisSession.get(), elapsed)) {
+                            stalledOut.set(true)
+                            throw IllegalStateException("Stalled — No HLS data received after 15 seconds. Check link headers or expiration.")
+                        }
+                    }
+                }
+
+                try {
+                    val workerJobs = (0 until workerCount).map {
+                        launch(Dispatchers.IO) {
+                            while (isActive) {
+                                val seg = claimNextSegment() ?: break
+                                try {
+                                    val rawBytes = fetchSegmentBytes(seg, headers) { firstByte ->
+                                        if (firstByte) activeThreads.incrementAndGet()
+                                    }
+                                    val partFile = File(segCacheDir, "seg_${seg.segmentIndex}.ts")
+                                    partFile.writeBytes(rawBytes)
+                                    dao.markSegmentDownloaded(taskId, seg.segmentIndex, true, rawBytes.size.toLong(), partFile.absolutePath)
+                                    segMap[seg.segmentIndex] = seg.copy(
+                                        downloaded = true,
+                                        byteLength = rawBytes.size.toLong(),
+                                        localPath = partFile.absolutePath
+                                    )
+                                    pending.remove(seg.segmentIndex)
+                                    inFlight.remove(seg.segmentIndex)
+                                    downloadedBytes.addAndGet(rawBytes.size.toLong())
+                                    bytesReceivedThisSession.addAndGet(rawBytes.size.toLong())
+                                    completedSegs.incrementAndGet()
+                                    flushSequentialTs()
+                                    emitTelemetry(false)
+                                } catch (ce: CancellationException) {
+                                    inFlight.remove(seg.segmentIndex)
+                                    throw ce
+                                } catch (err: Throwable) {
+                                    inFlight.remove(seg.segmentIndex)
+                                    throw err
+                                } finally {
+                                    if (activeThreads.get() > 0) activeThreads.decrementAndGet()
+                                }
                             }
                         }
                     }
+                    workerJobs.forEach { it.join() }
+                } finally {
+                    watchdog.cancel()
                 }
             }
 
             flushSequentialTs()
             val tsSize = progressiveTsFile.length()
 
-            // Bulletproof FFmpeg TS -> MP4/MKV/MOV conversion if requested
             if (targetExt != "ts") {
-                dao.updateStatus(taskId, DownloadStatus.REMUXING.name)
+                dao.updateStatus(taskId, DownloadStatus.REMUXING.name, activeThreads = 0)
                 emitTelemetry(forceDb = true, status = DownloadStatus.REMUXING)
                 val res = ffmpegConverter.convert(progressiveTsFile, targetExt, finalTargetFile)
                 if (res.success && res.outputFile != null) {
-                    // Clean up source .ts only after strict ftyp + MediaExtractor validation succeeded
                     progressiveTsFile.delete()
                     segCacheDir.deleteRecursively()
                     val finalSize = res.outputFile.length()
-                    dao.updateProgress(taskId, finalSize, finalSize, 0L, 0L, totalSegs, totalSegs, false)
+                    val mediaUri = StorageRouter.publishCompletedFileToMediaStoreIfNeeded(
+                        context = context,
+                        file = res.outputFile,
+                        folderRelativePath = initialTask.folderRelativePath,
+                        mimeType = "video/$targetExt"
+                    )
+                    if (mediaUri != null) {
+                        dao.updateStorageTarget(taskId, mediaUri.toString(), res.outputFile.absolutePath)
+                    }
+                    dao.updateProgress(taskId, finalSize, finalSize, 0L, 0L, totalSegs, totalSegs, false, activeThreads = 0)
                     dao.updateOutputFile(taskId, res.outputFile.absolutePath, targetExt, DownloadStatus.COMPLETED.name)
                     progressBus.emit(
-                        LiveProgress(taskId, finalSize, finalSize, 0L, 0L, totalSegs, totalSegs, DownloadStatus.COMPLETED, false)
+                        LiveProgress(taskId, finalSize, finalSize, 0L, 0L, totalSegs, totalSegs, 0, false, DownloadStatus.COMPLETED, false)
                     )
                     StorageRouter.scanMediaFile(context, res.outputFile)
                 } else {
-                    // NEVER delete working .ts on failure!
                     dao.recordTaskError(
                         id = taskId,
                         error = "FFmpeg conversion failed (exit ${res.exitCode}) — original .ts kept safely",
@@ -295,56 +357,89 @@ class HlsDownloadWorker(
                         retries = initialTask.retries + 1
                     )
                     progressBus.emit(
-                        LiveProgress(taskId, tsSize, tsSize, 0L, 0L, totalSegs, totalSegs, DownloadStatus.FAILED, false)
+                        LiveProgress(taskId, tsSize, tsSize, 0L, -1L, totalSegs, totalSegs, 0, false, DownloadStatus.FAILED, false)
                     )
                 }
             } else {
                 segCacheDir.deleteRecursively()
-                dao.updateProgress(taskId, tsSize, tsSize, 0L, 0L, totalSegs, totalSegs, false)
+                val mediaUri = StorageRouter.publishCompletedFileToMediaStoreIfNeeded(
+                    context = context,
+                    file = progressiveTsFile,
+                    folderRelativePath = initialTask.folderRelativePath,
+                    mimeType = "video/mp2t"
+                )
+                if (mediaUri != null) {
+                    dao.updateStorageTarget(taskId, mediaUri.toString(), progressiveTsFile.absolutePath)
+                }
+                dao.updateProgress(taskId, tsSize, tsSize, 0L, 0L, totalSegs, totalSegs, false, activeThreads = 0)
                 dao.updateOutputFile(taskId, progressiveTsFile.absolutePath, "ts", DownloadStatus.COMPLETED.name)
                 progressBus.emit(
-                    LiveProgress(taskId, tsSize, tsSize, 0L, 0L, totalSegs, totalSegs, DownloadStatus.COMPLETED, false)
+                    LiveProgress(taskId, tsSize, tsSize, 0L, 0L, totalSegs, totalSegs, 0, false, DownloadStatus.COMPLETED, false)
                 )
                 StorageRouter.scanMediaFile(context, progressiveTsFile)
             }
         } catch (ce: CancellationException) {
-            dao.updateStatus(taskId, DownloadStatus.PAUSED.name)
+            dao.updateStatus(taskId, DownloadStatus.PAUSED.name, activeThreads = 0)
             progressBus.emit(
-                LiveProgress(taskId, downloadedBytes.get(), estimatedTotal, 0L, -1L, completedSegs.get(), totalSegs, DownloadStatus.PAUSED, true)
+                LiveProgress(taskId, downloadedBytes.get(), estimatedTotal, 0L, -1L, completedSegs.get(), totalSegs, 0, false, DownloadStatus.PAUSED, true)
             )
             throw ce
         } catch (err: Throwable) {
-            val msg = err.message ?: err.toString()
+            val msg = if (stalledOut.get()) err.message ?: "Stalled after 15s" else DownloadTelemetry.explainThrowable(err)
             logger.error("HlsWorker", "HLS failed for ${initialTask.sanitizedFileName}: $msg")
             dao.recordTaskError(
                 id = taskId,
                 error = msg,
                 stderr = err.stackTraceToString().take(2000),
-                status = if (settings.pauseOnError) DownloadStatus.PAUSED.name else DownloadStatus.FAILED.name,
+                status = if (settings.pauseOnError && !stalledOut.get()) DownloadStatus.PAUSED.name else DownloadStatus.FAILED.name,
                 retries = initialTask.retries + 1
             )
             progressBus.emit(
-                LiveProgress(taskId, downloadedBytes.get(), estimatedTotal, 0L, -1L, completedSegs.get(), totalSegs,
-                    if (settings.pauseOnError) DownloadStatus.PAUSED else DownloadStatus.FAILED, true)
+                LiveProgress(
+                    taskId = taskId,
+                    downloadedBytes = downloadedBytes.get(),
+                    totalBytes = estimatedTotal,
+                    speedBytesPerSec = 0L,
+                    etaSeconds = -1L,
+                    completedSegments = completedSegs.get(),
+                    totalSegments = totalSegs,
+                    activeThreads = 0,
+                    isConnecting = false,
+                    status = if (settings.pauseOnError && !stalledOut.get()) DownloadStatus.PAUSED else DownloadStatus.FAILED,
+                    isEstimatedTotal = true
+                )
             )
         }
     }
 
-    private fun fetchSegmentBytes(seg: HlsSegmentEntity, headers: Map<String, String>): ByteArray {
-        val req = Request.Builder().url(seg.uri).get().apply {
-            headers.forEach { (k, v) -> header(k, v) }
-        }.build()
-        val encryptedOrPlain = HttpClientProvider.sharedClient.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) throw IllegalStateException("Segment ${seg.segmentIndex} HTTP ${resp.code}")
+    private fun fetchSegmentBytes(
+        seg: HlsSegmentEntity,
+        headers: Map<String, String>,
+        onActive: (Boolean) -> Unit
+    ): ByteArray {
+        var marked = false
+        val encryptedOrPlain = HttpClientProvider.executeWithHeaderForwarding(
+            client = HttpClientProvider.sharedClient,
+            url = seg.uri,
+            method = "GET",
+            headers = headers
+        ).use { resp ->
+            if (!resp.isSuccessful) throw IllegalStateException("Segment ${seg.segmentIndex}: ${DownloadTelemetry.explainHttpCode(resp.code)}")
+            if (!marked) {
+                marked = true
+                onActive(true)
+            }
             resp.body?.bytes() ?: throw IllegalStateException("Empty segment ${seg.segmentIndex}")
         }
         val keyUri = seg.keyUri ?: return encryptedOrPlain
         val keyBytes = keyCache.getOrPut(keyUri) {
-            val keyReq = Request.Builder().url(keyUri).get().apply {
-                headers.forEach { (k, v) -> header(k, v) }
-            }.build()
-            HttpClientProvider.sharedClient.newCall(keyReq).execute().use { resp ->
-                if (!resp.isSuccessful) throw IllegalStateException("AES key HTTP ${resp.code}")
+            HttpClientProvider.executeWithHeaderForwarding(
+                client = HttpClientProvider.sharedClient,
+                url = keyUri,
+                method = "GET",
+                headers = headers
+            ).use { resp ->
+                if (!resp.isSuccessful) throw IllegalStateException("AES key: ${DownloadTelemetry.explainHttpCode(resp.code)}")
                 resp.body?.bytes() ?: throw IllegalStateException("Empty AES key")
             }
         }

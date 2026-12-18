@@ -206,7 +206,7 @@ class QdmViewModel(application: Application) : AndroidViewModel(application) {
                 acceptsRange = probed?.acceptsRange ?: false,
                 etag = probed?.etag,
                 lastModified = probed?.lastModified,
-                threads = settings.value.threadsPerDownload
+                threads = 0
             )
             val id = withContext(Dispatchers.IO) { dao.insertTask(entity) }
             if (startNow) DownloadForegroundService.startTask(app, id)
@@ -240,7 +240,7 @@ class QdmViewModel(application: Application) : AndroidViewModel(application) {
                 durationMs = info.durationSec * 1000L,
                 ytdlpFormatId = format.formatId,
                 downloadSubtitles = downloadSubtitles,
-                threads = 1
+                threads = 0
             )
             val id = withContext(Dispatchers.IO) { dao.insertTask(entity) }
             if (startNow) DownloadForegroundService.startTask(app, id)
@@ -253,6 +253,14 @@ class QdmViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             DownloadForegroundService.startTask(app, task.id)
         }
+    }
+
+    fun retryTask(taskId: Long) {
+        DownloadForegroundService.startTask(app, taskId)
+    }
+
+    fun updateLinkAndHeaders(taskId: Long, newUrl: String, headers: Map<String, String>, retryNow: Boolean) {
+        app.orchestrator.updateLinkAndHeaders(taskId, newUrl, headers, retryNow)
     }
 
     fun armRefreshLink(taskId: Long) {
@@ -277,25 +285,33 @@ class QdmViewModel(application: Application) : AndroidViewModel(application) {
     fun openStreamSheet(task: DownloadTaskEntity, preferHotspot: Boolean = false) {
         _showStreamSheet.value = task
         val isLive = task.statusEnum != DownloadStatus.COMPLETED
+        val s = settings.value
         LocalStreamService.start(
             context = app,
             taskId = task.id,
             filePath = task.filePath,
             title = task.title,
             isLive = isLive,
-            preferHotspot = preferHotspot
+            preferHotspot = preferHotspot,
+            port = s.streamPort,
+            preBufferPercent = s.preBufferPercent,
+            keepAlive = s.streamKeepAlive
         )
     }
 
     fun rebindStream(preferHotspot: Boolean) {
         val task = _showStreamSheet.value ?: return
+        val s = settings.value
         LocalStreamService.start(
             context = app,
             taskId = task.id,
             filePath = task.filePath,
             title = task.title,
             isLive = task.statusEnum != DownloadStatus.COMPLETED,
-            preferHotspot = preferHotspot
+            preferHotspot = preferHotspot,
+            port = s.streamPort,
+            preBufferPercent = s.preBufferPercent,
+            keepAlive = s.streamKeepAlive
         )
     }
 
@@ -309,6 +325,39 @@ class QdmViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateSettings(transform: (QdmSettings) -> QdmSettings) {
         viewModelScope.launch { app.preferences.update(transform) }
+    }
+
+    fun resetAllSettings() {
+        viewModelScope.launch {
+            app.preferences.resetAll()
+            AppCompatDelegate.setApplicationLocales(LocaleListCompat.getEmptyLocaleList())
+        }
+    }
+
+    fun addBookmark(title: String, url: String) {
+        val cleanUrl = url.trim()
+        if (cleanUrl.isBlank()) return
+        updateSettings { s ->
+            val current = s.bookmarks.toMutableList()
+            if (current.none { it.url == cleanUrl }) {
+                current.add(0, com.qdm.downloadmanager.android.data.model.BookmarkItem(title.ifBlank { cleanUrl }, cleanUrl))
+            }
+            val arr = org.json.JSONArray()
+            current.forEach { b ->
+                arr.put(org.json.JSONObject().put("title", b.title).put("url", b.url))
+            }
+            s.copy(bookmarksJson = arr.toString())
+        }
+    }
+
+    fun removeBookmark(url: String) {
+        updateSettings { s ->
+            val arr = org.json.JSONArray()
+            s.bookmarks.filterNot { it.url == url }.forEach { b ->
+                arr.put(org.json.JSONObject().put("title", b.title).put("url", b.url))
+            }
+            s.copy(bookmarksJson = arr.toString())
+        }
     }
 
     fun setLanguage(lang: AppLanguage) {

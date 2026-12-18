@@ -67,4 +67,41 @@ class QdmCoreUnitTest {
         val payload = QrGenerator.buildWifiPayload("My;Hotspot", "p@ss:word")
         assertEquals("WIFI:T:WPA;S:My\\;Hotspot;P:p@ss\\:word;;", payload)
     }
+
+    @Test
+    fun telemetry_neverFakesSpeedOrEtaAtZeroBytes() {
+        assertEquals(0L, com.qdm.downloadmanager.android.core.engine.DownloadTelemetry.computeRealSpeed(0L, 5000L))
+        assertEquals(0L, com.qdm.downloadmanager.android.core.engine.DownloadTelemetry.computeRealSpeed(1024L, 0L))
+        assertEquals(-1L, com.qdm.downloadmanager.android.core.engine.DownloadTelemetry.computeRealEta(0L, 10000L, 500L))
+        assertEquals(-1L, com.qdm.downloadmanager.android.core.engine.DownloadTelemetry.computeRealEta(500L, 10000L, 0L))
+        assertEquals(18L, com.qdm.downloadmanager.android.core.engine.DownloadTelemetry.computeRealEta(1000L, 10000L, 500L))
+    }
+
+    @Test
+    fun telemetry_stallTimeoutTripsOnlyAtZeroBytesAfter15s() {
+        assertEquals(false, com.qdm.downloadmanager.android.core.engine.DownloadTelemetry.shouldTripStallTimeout(0L, 14_999L))
+        assertEquals(true, com.qdm.downloadmanager.android.core.engine.DownloadTelemetry.shouldTripStallTimeout(0L, 15_000L))
+        assertEquals(false, com.qdm.downloadmanager.android.core.engine.DownloadTelemetry.shouldTripStallTimeout(1L, 30_000L))
+    }
+
+    @Test
+    fun telemetry_parseByteRange64_handlesOver10GbWithoutOverflow() {
+        val tenGb = 10L * 1024L * 1024L * 1024L
+        val fiveGb = 5L * 1024L * 1024L * 1024L
+        val r1 = com.qdm.downloadmanager.android.core.engine.DownloadTelemetry.parseByteRange64("bytes=$fiveGb-", tenGb)
+        assertEquals(fiveGb..(tenGb - 1L), r1)
+
+        val r2 = com.qdm.downloadmanager.android.core.engine.DownloadTelemetry.parseByteRange64("bytes=0-1048575", tenGb)
+        assertEquals(0L..1048575L, r2)
+
+        val invalid = com.qdm.downloadmanager.android.core.engine.DownloadTelemetry.parseByteRange64("bytes=$tenGb-", tenGb)
+        assertEquals(null, invalid)
+    }
+
+    @Test
+    fun telemetry_explainsHttpErrorCodesClearly() {
+        assertTrue(com.qdm.downloadmanager.android.core.engine.DownloadTelemetry.explainHttpCode(403).contains("403"))
+        assertTrue(com.qdm.downloadmanager.android.core.engine.DownloadTelemetry.explainHttpCode(404).contains("404"))
+        assertTrue(com.qdm.downloadmanager.android.core.engine.DownloadTelemetry.explainHttpCode(502).contains("502"))
+    }
 }

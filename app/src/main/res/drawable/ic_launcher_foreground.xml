@@ -3,6 +3,6 @@
     <item
         android:width="72dp"
         android:height="72dp"
-        android:drawable="@drawable/qdm_launcher_icon"
+        android:drawable="@drawable/qdm_icon_foreground"
         android:gravity="center" />
 </layer-list>

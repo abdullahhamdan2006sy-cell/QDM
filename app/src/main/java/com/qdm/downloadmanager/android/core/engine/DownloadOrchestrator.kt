@@ -83,10 +83,18 @@ class DownloadOrchestrator(
         job?.cancel()
         ytDlpEngine.cancel("qdm_task_$taskId")
         scope.launch {
-            runCatching { dao.updateStatus(taskId, DownloadStatus.PAUSED.name) }
+            runCatching { dao.updateStatus(taskId, DownloadStatus.PAUSED.name, activeThreads = 0) }
             val existing = progressBus.get(taskId)
             if (existing != null) {
-                progressBus.emit(existing.copy(status = DownloadStatus.PAUSED, speedBytesPerSec = 0L, etaSeconds = -1L))
+                progressBus.emit(
+                    existing.copy(
+                        status = DownloadStatus.PAUSED,
+                        speedBytesPerSec = 0L,
+                        etaSeconds = -1L,
+                        activeThreads = 0,
+                        isConnecting = false
+                    )
+                )
             }
             onActiveCountChanged?.invoke(activeJobCount())
         }
@@ -115,9 +123,23 @@ class DownloadOrchestrator(
             dao.setWaitingForRefresh(taskId, true, DownloadStatus.WAITING_REFRESH.name)
             val cur = progressBus.get(taskId)
             if (cur != null) {
-                progressBus.emit(cur.copy(status = DownloadStatus.WAITING_REFRESH, speedBytesPerSec = 0L))
+                progressBus.emit(cur.copy(status = DownloadStatus.WAITING_REFRESH, speedBytesPerSec = 0L, etaSeconds = -1L, activeThreads = 0, isConnecting = false))
             }
             logger.info("Orchestrator", "Armed waitingForRefresh for task #$taskId")
+        }
+    }
+
+    fun updateLinkAndHeaders(taskId: Long, newUrl: String, headers: Map<String, String>, retryNow: Boolean) {
+        pauseTask(taskId)
+        scope.launch {
+            dao.refreshTaskLink(
+                id = taskId,
+                newUrl = newUrl.trim(),
+                headersJson = HeaderCodec.toJson(headers),
+                status = if (retryNow) DownloadStatus.QUEUED.name else DownloadStatus.PAUSED.name
+            )
+            logger.info("Orchestrator", "Manually edited URL/Headers for task #$taskId")
+            if (retryNow) startTask(taskId)
         }
     }
 
@@ -133,12 +155,12 @@ class DownloadOrchestrator(
                 withContext(Dispatchers.Main) { onFinished(false, "Source file missing: ${src.name}") }
                 return@launch
             }
-            dao.updateStatus(taskId, DownloadStatus.REMUXING.name)
+            dao.updateStatus(taskId, DownloadStatus.REMUXING.name, activeThreads = 0)
             val targetOut = File(src.parentFile, "${src.nameWithoutExtension}.${targetContainer.lowercase()}")
             val res = ffmpegConverter.convert(src, targetContainer, targetOut)
             if (res.success && res.outputFile != null) {
                 val finalSize = res.outputFile.length()
-                dao.updateProgress(taskId, finalSize, finalSize, 0L, 0L, task.totalSegments, task.totalSegments, false)
+                dao.updateProgress(taskId, finalSize, finalSize, 0L, 0L, task.totalSegments, task.totalSegments, false, activeThreads = 0)
                 dao.updateOutputFile(taskId, res.outputFile.absolutePath, targetContainer.lowercase(), DownloadStatus.COMPLETED.name)
                 dao.recordTaskError(taskId, null, res.stderrTail.ifBlank { null }, DownloadStatus.COMPLETED.name, task.retries)
                 StorageRouter.scanMediaFile(context, res.outputFile)
@@ -165,8 +187,20 @@ class DownloadOrchestrator(
         val outputTemplate = File(outDir, "$stem.%(ext)s").absolutePath
         val expectedFile = File(outDir, "$stem.$ext")
 
-        dao.updateStatus(taskId, DownloadStatus.DOWNLOADING.name)
-        dao.updateTask(task.copy(filePath = expectedFile.absolutePath, status = DownloadStatus.DOWNLOADING.name))
+        dao.updateStatus(taskId, DownloadStatus.DOWNLOADING.name, activeThreads = 0)
+        dao.updateTask(task.copy(filePath = expectedFile.absolutePath, status = DownloadStatus.DOWNLOADING.name, threads = 0))
+        progressBus.emit(
+            LiveProgress(
+                taskId = taskId,
+                downloadedBytes = task.downloadedBytes,
+                totalBytes = task.totalBytes,
+                speedBytesPerSec = 0L,
+                etaSeconds = -1L,
+                activeThreads = 0,
+                isConnecting = true,
+                status = DownloadStatus.DOWNLOADING
+            )
+        )
 
         var lastEmit = 0L
         var lastDb = 0L
@@ -179,26 +213,43 @@ class DownloadOrchestrator(
             downloadSubtitles = task.downloadSubtitles,
             isAudioOnly = ext == "mp3"
         ) { pct, etaSec, line ->
-            val now = System.currentTimeMillis()
+            val nowElapsed = android.os.SystemClock.elapsedRealtime()
             val totalEst = task.totalBytes.takeIf { it > 0L } ?: 100L
             val doneEst = if (task.totalBytes > 0L) (task.totalBytes * (pct / 100f)).toLong() else pct.toLong()
-            if (now - lastEmit >= 120L) {
-                lastEmit = now
+            val parsedSpeed = parseYtSpeedBytes(line)
+            val realActive = if (doneEst > 0L && parsedSpeed > 0L) 1 else 0
+            val realEta = if (doneEst > 0L && etaSec > 0L) etaSec else -1L
+            if (nowElapsed - lastEmit >= 150L) {
+                lastEmit = nowElapsed
                 progressBus.emit(
                     LiveProgress(
                         taskId = taskId,
                         downloadedBytes = doneEst,
                         totalBytes = totalEst,
-                        speedBytesPerSec = parseYtSpeedBytes(line),
-                        etaSeconds = etaSec,
-                        status = DownloadStatus.DOWNLOADING
+                        speedBytesPerSec = parsedSpeed,
+                        etaSeconds = realEta,
+                        activeThreads = realActive,
+                        isConnecting = doneEst <= 0L,
+                        status = DownloadStatus.DOWNLOADING,
+                        isEstimatedTotal = task.totalBytes <= 0L
                     )
                 )
             }
-            if (now - lastDb >= 1500L) {
-                lastDb = now
+            if (nowElapsed - lastDb >= 1500L) {
+                lastDb = nowElapsed
                 kotlinx.coroutines.runBlocking {
-                    dao.updateProgress(taskId, doneEst, totalEst, parseYtSpeedBytes(line), etaSec, 0, 0, task.totalBytes <= 0L, now)
+                    dao.updateProgress(
+                        id = taskId,
+                        downloaded = doneEst,
+                        total = totalEst,
+                        speed = parsedSpeed,
+                        eta = realEta,
+                        completedSegs = 0,
+                        totalSegs = 0,
+                        isEstimated = task.totalBytes <= 0L,
+                        activeThreads = realActive,
+                        now = System.currentTimeMillis()
+                    )
                 }
             }
         }
@@ -208,16 +259,25 @@ class DownloadOrchestrator(
                 it.nameWithoutExtension == stem && it.extension.lowercase() in setOf("mp4", "mkv", "webm", "mp3", "m4a", "mov")
             } ?: expectedFile
             val finalSize = actual.length()
-            dao.updateProgress(taskId, finalSize, finalSize, 0L, 0L, 0, 0, false)
+            val mediaUri = StorageRouter.publishCompletedFileToMediaStoreIfNeeded(
+                context = context,
+                file = actual,
+                folderRelativePath = task.folderRelativePath,
+                mimeType = if (ext == "mp3") "audio/mpeg" else "video/${actual.extension.lowercase()}"
+            )
+            if (mediaUri != null) {
+                dao.updateStorageTarget(taskId, mediaUri.toString(), actual.absolutePath)
+            }
+            dao.updateProgress(taskId, finalSize, finalSize, 0L, 0L, 0, 0, false, activeThreads = 0)
             dao.updateOutputFile(taskId, actual.absolutePath, actual.extension.lowercase(), DownloadStatus.COMPLETED.name)
             progressBus.emit(
-                LiveProgress(taskId, finalSize, finalSize, 0L, 0L, 0, 0, DownloadStatus.COMPLETED)
+                LiveProgress(taskId, finalSize, finalSize, 0L, 0L, 0, 0, 0, false, DownloadStatus.COMPLETED)
             )
             StorageRouter.scanMediaFile(context, actual)
         } else {
             val err = res.exceptionOrNull()
             if (err is CancellationException) {
-                dao.updateStatus(taskId, DownloadStatus.PAUSED.name)
+                dao.updateStatus(taskId, DownloadStatus.PAUSED.name, activeThreads = 0)
                 throw err
             }
             val msg = err?.message ?: "yt-dlp failed"
@@ -229,7 +289,7 @@ class DownloadOrchestrator(
                 retries = task.retries + 1
             )
             progressBus.emit(
-                LiveProgress(taskId, task.downloadedBytes, task.totalBytes, 0L, -1L, 0, 0, DownloadStatus.FAILED)
+                LiveProgress(taskId, task.downloadedBytes, task.totalBytes, 0L, -1L, 0, 0, 0, false, DownloadStatus.FAILED)
             )
         }
     }

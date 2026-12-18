@@ -1,8 +1,12 @@
 package com.qdm.downloadmanager.android.core.util
 
+import android.content.ContentValues
 import android.content.Context
 import android.media.MediaScannerConnection
+import android.net.Uri
+import android.os.Build
 import android.os.Environment
+import android.provider.MediaStore
 import java.io.File
 import java.net.URLDecoder
 import java.util.Locale
@@ -87,12 +91,14 @@ object StorageRouter {
     fun getQdmRootDir(context: Context): File {
         val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
         val candidate = File(downloads, "QDM")
-        return if (candidate.exists() && candidate.canWrite()) {
-            candidate
-        } else if (downloads.canWrite() && candidate.mkdirs()) {
+        val canUsePublic = runCatching {
+            if (!candidate.exists()) candidate.mkdirs()
+            candidate.exists() && candidate.isDirectory && candidate.canWrite()
+        }.getOrDefault(false)
+
+        return if (canUsePublic) {
             candidate
         } else {
-            // Fallback inside app-specific external Downloads if public dir unavailable before permission
             File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir, "QDM")
                 .apply { mkdirs() }
         }
@@ -106,14 +112,66 @@ object StorageRouter {
         return target
     }
 
+    /**
+     * Android 10–15 MediaStore Downloads publisher: mirrors or creates a public Downloads/QDM/... entry cleanly.
+     */
+    fun createOrUpdateMediaStoreDownload(
+        context: Context,
+        folderRelativePath: String,
+        fileName: String,
+        mimeType: String?
+    ): Uri? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        return runCatching {
+            val sub = folderRelativePath.removePrefix("Downloads/").trim('/')
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                put(MediaStore.Downloads.MIME_TYPE, mimeType ?: "application/octet-stream")
+                put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/$sub")
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+        }.getOrNull()
+    }
+
+    fun finalizeMediaStoreDownload(context: Context, uri: Uri?) {
+        if (uri == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        runCatching {
+            val values = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
+            context.contentResolver.update(uri, values, null, null)
+        }
+    }
+
+    /**
+     * Copies a completed file from app-private fallback storage into public Downloads/QDM via MediaStore if needed.
+     */
+    fun publishCompletedFileToMediaStoreIfNeeded(
+        context: Context,
+        file: File,
+        folderRelativePath: String,
+        mimeType: String?
+    ): Uri? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        val publicDownloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).absolutePath
+        if (file.absolutePath.startsWith(publicDownloads)) {
+            scanMediaFile(context, file)
+            return null
+        }
+        val uri = createOrUpdateMediaStoreDownload(context, folderRelativePath, file.name, mimeType) ?: return null
+        return runCatching {
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+                file.inputStream().use { inp -> inp.copyTo(out, 256 * 1024) }
+            }
+            finalizeMediaStoreDownload(context, uri)
+            uri
+        }.getOrNull()
+    }
+
     fun getScreenshotsDir(): File {
         val pics = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
         return File(pics, "QDM").apply { mkdirs() }
     }
 
-    /**
-     * Preserves Arabic and Unicode characters; removes only illegal filesystem characters.
-     */
     fun sanitizeFileName(raw: String): String {
         val trimmed = raw.trim()
             .replace(Regex("""[\\/:*?"<>|\x00-\x1F\x7F]"""), "_")
@@ -135,14 +193,12 @@ object StorageRouter {
 
     fun parseContentDispositionFilename(header: String?): String? {
         if (header.isNullOrBlank()) return null
-        // Priority 1: RFC 5987 filename*=
         val starMatch = Regex("""filename\*\s*=\s*(?:UTF-8''|utf-8'')?([^;\r\n]+)""").find(header)
         if (starMatch != null) {
             val raw = starMatch.groupValues[1].trim().trim('"')
             val decoded = runCatching { URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw)
             if (decoded.isNotBlank()) return decoded
         }
-        // Priority 2: filename=
         val basicMatch = Regex("""filename\s*=\s*"?([^";\r\n]+)"?""").find(header)
         if (basicMatch != null) {
             val raw = basicMatch.groupValues[1].trim()
@@ -152,13 +208,6 @@ object StorageRouter {
         return null
     }
 
-    /**
-     * Smart filename & extension resolution order:
-     * 1) Explicit Intent title (preserving Arabic & SeriesName_EpisodeName, never overwritten by CDN playlist names)
-     * 2) Content-Disposition (filename* / filename=)
-     * 3) Clean URL path filename (strip query/tokens)
-     * 4) Accurate Content-Type MIME map (never turn APKs into .txt)
-     */
     fun resolveFileNameAndExtension(
         explicitTitle: String?,
         contentDisposition: String?,
