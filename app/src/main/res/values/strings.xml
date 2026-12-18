@@ -1,0 +1,192 @@
+<resources>
+    <string name="app_name">QDM</string>
+    <string name="player_app_label">QDM Player</string>
+
+    <!-- Navigation -->
+    <string name="nav_downloads">Downloads</string>
+    <string name="nav_browser">Browser</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Tabs & Filters -->
+    <string name="tab_all">All</string>
+    <string name="tab_active">Active</string>
+    <string name="tab_paused">Paused</string>
+    <string name="tab_completed">Completed</string>
+    <string name="search_downloads_hint">Search downloads…</string>
+
+    <!-- Empty States -->
+    <string name="empty_downloads_title">Ready to download</string>
+    <string name="empty_downloads_subtitle">Paste a link, share from YouTube/social apps, or tap + to add a download.</string>
+    <string name="empty_logs_title">No diagnostic events</string>
+    <string name="empty_logs_subtitle">Intent captures, engine alerts, and FFmpeg stderr logs will appear here.</string>
+
+    <!-- Actions -->
+    <string name="action_add_url">Add link</string>
+    <string name="action_download_now">Download Now</string>
+    <string name="action_add_paused">Add Paused</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_pause">Pause</string>
+    <string name="action_resume">Resume</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_watch_now">Watch Now</string>
+    <string name="action_stream_laptop">Stream to Laptop</string>
+    <string name="action_refresh_link">Refresh Link</string>
+    <string name="action_resume_existing">Resume Existing (Update Link)</string>
+    <string name="action_download_new_copy">Download as New Copy</string>
+    <string name="action_convert_format">Convert Format</string>
+    <string name="action_open_externally">Open Externally</string>
+    <string name="action_copy_url">Copy URL</string>
+    <string name="action_copy_error">Copy Error</string>
+    <string name="action_copy_all">Copy All</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_export_txt">Export .txt</string>
+    <string name="action_close">Close</string>
+    <string name="action_standard_capture">Standard Capture</string>
+    <string name="action_generate_qr">Generate QR</string>
+    <string name="action_stop_streaming">Stop Streaming</string>
+    <string name="action_more">More</string>
+    <string name="action_back">Back</string>
+    <string name="action_refresh">Refresh</string>
+
+    <!-- Statuses -->
+    <string name="status_queued">Queued</string>
+    <string name="status_probing">Probing</string>
+    <string name="status_downloading">Downloading</string>
+    <string name="status_paused">Paused</string>
+    <string name="status_remuxing">Converting</string>
+    <string name="status_completed">Completed</string>
+    <string name="status_failed">Failed</string>
+    <string name="status_waiting_refresh">Waiting for Link</string>
+
+    <!-- Capture Dialog -->
+    <string name="capture_title">New Download</string>
+    <string name="capture_url_label">Download URL</string>
+    <string name="capture_filename_label">File name</string>
+    <string name="capture_folder_label">Destination folder</string>
+    <string name="capture_format_label">Output container (HLS)</string>
+    <string name="capture_range_supported">Resumable (Range)</string>
+    <string name="capture_range_unknown">Single stream</string>
+    <string name="capture_refresh_match_title">Existing incomplete download found</string>
+    <string name="capture_refresh_match_body">Replace only the expired link and headers to keep all downloaded bytes and segments, or save as a new copy.</string>
+    <string name="capture_analyzing">Analyzing link…</string>
+    <string name="capture_ytdlp_error">Media extraction failed. You can retry or capture the link directly.</string>
+
+    <!-- Format Picker -->
+    <string name="format_picker_title">Choose Quality</string>
+    <string name="format_video_tab">Video</string>
+    <string name="format_audio_tab">Audio Only</string>
+    <string name="format_subtitles_label">Download subtitles if available</string>
+    <string name="format_best_audio">Best Audio</string>
+
+    <!-- Download Details Sheet -->
+    <string name="details_title">Download Details</string>
+    <string name="details_url">URL</string>
+    <string name="details_headers">HTTP Headers</string>
+    <string name="details_save_path">Save Path</string>
+    <string name="details_bytes">Downloaded / Total</string>
+    <string name="details_speed_eta">Speed / ETA</string>
+    <string name="details_threads_retries">Threads / Retries</string>
+    <string name="details_duration">Duration</string>
+    <string name="details_segments">Segments</string>
+    <string name="details_error_output">Error / FFmpeg Output</string>
+    <string name="details_delete_file_checkbox">Also delete file from storage</string>
+    <string name="details_refresh_armed">Waiting for a new link. Share or open the fresh link in QDM to resume from where you stopped.</string>
+    <string name="details_remux_success">Converted and verified successfully.</string>
+    <string name="details_remux_failed">Conversion failed (original .ts kept safely).</string>
+    <string name="details_copied">Copied to clipboard</string>
+
+    <!-- Streaming Sheet -->
+    <string name="stream_title">Stream to Laptop</string>
+    <string name="stream_subtitle">Open this address on your laptop browser over the same Wi-Fi or hotspot.</string>
+    <string name="stream_url_label">Stream URL</string>
+    <string name="stream_url_qr_label">Stream URL QR</string>
+    <string name="stream_mode_wifi">Router Wi-Fi</string>
+    <string name="stream_mode_hotspot">Phone Hotspot</string>
+    <string name="stream_hotspot_ssid">Hotspot SSID</string>
+    <string name="stream_hotspot_password">Hotspot Password</string>
+    <string name="stream_wifi_qr_label">Hotspot Wi-Fi QR</string>
+    <string name="stream_oled_dimmer">OLED Black Dimmer</string>
+    <string name="stream_oled_hint">Double-tap screen to wake. Auto-releases after 10 min idle.</string>
+    <string name="stream_active_clients">Connected on port %1$d</string>
+    <string name="stream_error_no_network">Connect to Wi-Fi or turn on your phone hotspot first.</string>
+    <string name="stream_wifi_qr_empty">Enter SSID first to generate Wi-Fi QR.</string>
+    <string name="stream_preparing_server">Starting high-speed LAN server…</string>
+
+    <!-- Built-In Browser -->
+    <string name="browser_url_hint">Search or enter URL…</string>
+    <string name="browser_safe_search">Safe Search</string>
+    <string name="browser_ad_block">Ad Blocker</string>
+    <string name="browser_sniffed_badge">%1$d media</string>
+    <string name="browser_sniffed_title">Detected Media</string>
+    <string name="browser_no_media">No downloadable media detected on this page yet.</string>
+    <string name="browser_blocked_adult">Blocked by Safe Search filter.</string>
+    <string name="browser_download_this">Capture</string>
+
+    <!-- Settings -->
+    <string name="settings_section_general">General</string>
+    <string name="settings_section_engine">Download Engine</string>
+    <string name="settings_section_permissions">System &amp; Stability</string>
+    <string name="settings_section_diagnostics">Diagnostics</string>
+    <string name="settings_language">Language</string>
+    <string name="lang_system">System</string>
+    <string name="lang_english">English</string>
+    <string name="lang_arabic">العربية</string>
+    <string name="settings_simultaneous">Simultaneous downloads</string>
+    <string name="settings_threads">Threads per download</string>
+    <string name="settings_speed_limit">Speed limit (KB/s, 0 = unlimited)</string>
+    <string name="settings_min_chunk">Minimum chunk size (KB)</string>
+    <string name="settings_max_errors">Max retries per task</string>
+    <string name="settings_pause_on_error">Pause after repeated error</string>
+    <string name="settings_auto_resume">Auto-resume on reconnect</string>
+    <string name="settings_user_agent">Default User-Agent</string>
+    <string name="settings_battery_opt">Disable Battery Optimization</string>
+    <string name="settings_battery_opt_done">Battery optimization disabled</string>
+    <string name="settings_storage_access">All Files Access (Downloads/QDM)</string>
+    <string name="settings_storage_access_done">Full storage access granted</string>
+    <string name="settings_notifications">Allow Notifications</string>
+    <string name="settings_error_log">Error Log / Diagnostics</string>
+    <string name="settings_log_exported">Log exported to %1$s</string>
+    <string name="settings_about">QDM v1.0.0 • arm64-v8a • Side-by-side build</string>
+
+    <!-- Notifications -->
+    <string name="notif_channel_downloads">Active Downloads</string>
+    <string name="notif_channel_stream">LAN Streaming</string>
+    <string name="notif_downloading_title">Downloading %1$d item(s)</string>
+    <string name="notif_stream_title">QDM LAN Streaming Active</string>
+    <string name="notif_stream_body">Serving on %1$s</string>
+    <string name="notif_download_complete">Download complete</string>
+    <string name="notif_download_failed">Download failed</string>
+
+    <!-- Video Player -->
+    <string name="player_live_badge">LIVE</string>
+    <string name="player_screenshot_saved">Screenshot saved to Pictures/QDM</string>
+    <string name="player_screenshot_failed">Failed to capture frame</string>
+    <string name="player_volume_label">Volume</string>
+    <string name="player_brightness_label">Brightness</string>
+    <string name="player_speed_2x">2.0x</string>
+    <string name="player_locked">Screen Locked</string>
+    <string name="player_unlocked">Screen Unlocked</string>
+    <string name="player_tap_to_unlock">Tap lock to unlock</string>
+    <string name="player_sw_fallback">Switched to software decoding</string>
+    <string name="player_menu_audio_tracks">Audio Tracks</string>
+    <string name="player_menu_subtitles">Subtitles (CC)</string>
+    <string name="player_menu_load_subtitle">Load .srt / .vtt file</string>
+    <string name="player_menu_subtitle_sync">Subtitle Sync</string>
+    <string name="player_menu_sleep_timer">Sleep Timer</string>
+    <string name="player_menu_volume_boost">Volume Boost</string>
+    <string name="player_menu_burned_in_scale">Auto-scale for burned-in subs</string>
+    <string name="player_menu_open_external">Open Externally</string>
+    <string name="player_menu_media_info">Media Info</string>
+    <string name="player_sleep_off">Off</string>
+    <string name="player_sleep_minutes">%1$d min</string>
+    <string name="player_aspect_fit">Fit</string>
+    <string name="player_aspect_fill">Fill</string>
+    <string name="player_aspect_zoom">Zoom</string>
+    <string name="player_aspect_16_9">16:9</string>
+    <string name="player_rot_auto">Auto</string>
+    <string name="player_rot_landscape">Landscape</string>
+    <string name="player_rot_portrait">Portrait</string>
+    <string name="player_no_video">Unable to open video source</string>
+    <string name="player_sub_off">Off</string>
+</resources>

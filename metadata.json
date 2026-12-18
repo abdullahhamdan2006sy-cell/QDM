@@ -1,0 +1,6 @@
+{
+  "name": "QDM",
+  "description": "Next-gen Android download manager with progressive HLS engine, floating-pill pro video player, and soft liquid glass LAN streaming.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

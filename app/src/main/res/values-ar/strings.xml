@@ -1,0 +1,192 @@
+<resources>
+    <string name="app_name">QDM</string>
+    <string name="player_app_label">QDM Player</string>
+
+    <!-- Navigation -->
+    <string name="nav_downloads">التحميلات</string>
+    <string name="nav_browser">المتصفح</string>
+    <string name="nav_settings">الإعدادات</string>
+
+    <!-- Tabs & Filters -->
+    <string name="tab_all">الكل</string>
+    <string name="tab_active">نشط</string>
+    <string name="tab_paused">متوقف</string>
+    <string name="tab_completed">مكتمل</string>
+    <string name="search_downloads_hint">ابحث في التحميلات…</string>
+
+    <!-- Empty States -->
+    <string name="empty_downloads_title">جاهز للتحميل</string>
+    <string name="empty_downloads_subtitle">ألصق رابطاً، أو شارك من YouTube والتطبيقات الأخرى، أو اضغط + لإضافة تحميل.</string>
+    <string name="empty_logs_title">لا توجد سجلات تشخيص</string>
+    <string name="empty_logs_subtitle">ستظهر هنا تفاصيل الروابط الملتقطة وتنبيهات المحرك ومخرجات FFmpeg.</string>
+
+    <!-- Actions -->
+    <string name="action_add_url">إضافة رابط</string>
+    <string name="action_download_now">تحميل الآن</string>
+    <string name="action_add_paused">إضافة متوقفاً</string>
+    <string name="action_cancel">إلغاء</string>
+    <string name="action_pause">إيقاف مؤقت</string>
+    <string name="action_resume">استئناف</string>
+    <string name="action_retry">إعادة المحاولة</string>
+    <string name="action_delete">حذف</string>
+    <string name="action_watch_now">شاهد الآن</string>
+    <string name="action_stream_laptop">بث للحاسوب</string>
+    <string name="action_refresh_link">تحديث الرابط</string>
+    <string name="action_resume_existing">استئناف الحالي (تحديث الرابط)</string>
+    <string name="action_download_new_copy">تحميل كنسخة جديدة</string>
+    <string name="action_convert_format">تحويل الصيغة</string>
+    <string name="action_open_externally">فتح خارجياً</string>
+    <string name="action_copy_url">نسخ الرابط</string>
+    <string name="action_copy_error">نسخ الخطأ</string>
+    <string name="action_copy_all">نسخ الكل</string>
+    <string name="action_clear">مسح</string>
+    <string name="action_export_txt">تصدير .txt</string>
+    <string name="action_close">إغلاق</string>
+    <string name="action_standard_capture">التقاط مباشر</string>
+    <string name="action_generate_qr">إنشاء QR</string>
+    <string name="action_stop_streaming">إيقاف البث</string>
+    <string name="action_more">المزيد</string>
+    <string name="action_back">رجوع</string>
+    <string name="action_refresh">تحديث</string>
+
+    <!-- Statuses -->
+    <string name="status_queued">في الانتظار</string>
+    <string name="status_probing">جارٍ الفحص</string>
+    <string name="status_downloading">جارٍ التحميل</string>
+    <string name="status_paused">متوقف مؤقتاً</string>
+    <string name="status_remuxing">جارٍ التحويل</string>
+    <string name="status_completed">مكتمل</string>
+    <string name="status_failed">فشل</string>
+    <string name="status_waiting_refresh">بانتظار رابط جديد</string>
+
+    <!-- Capture Dialog -->
+    <string name="capture_title">تحميل جديد</string>
+    <string name="capture_url_label">رابط التحميل</string>
+    <string name="capture_filename_label">اسم الملف</string>
+    <string name="capture_folder_label">مجلد الحفظ</string>
+    <string name="capture_format_label">صيغة الإخراج (HLS)</string>
+    <string name="capture_range_supported">يدعم الاستئناف (Range)</string>
+    <string name="capture_range_unknown">اتصال مفرد</string>
+    <string name="capture_refresh_match_title">تم العثور على تحميل غير مكتمل مطابق</string>
+    <string name="capture_refresh_match_body">استبدل الرابط والترويسات المنتهية فقط مع الحفاظ على كل البايتات والمقاطع المحملة، أو احفظ كنسخة جديدة.</string>
+    <string name="capture_analyzing">جارٍ تحليل الرابط…</string>
+    <string name="capture_ytdlp_error">تعذر استخراج الجودات. يمكنك إعادة المحاولة أو الالتقاط المباشر.</string>
+
+    <!-- Format Picker -->
+    <string name="format_picker_title">اختر الجودة</string>
+    <string name="format_video_tab">فيديو</string>
+    <string name="format_audio_tab">صوت فقط</string>
+    <string name="format_subtitles_label">تحميل الترجمة إن توفرت</string>
+    <string name="format_best_audio">أفضل جودة صوت</string>
+
+    <!-- Download Details Sheet -->
+    <string name="details_title">تفاصيل التحميل</string>
+    <string name="details_url">الرابط</string>
+    <string name="details_headers">ترويسات HTTP</string>
+    <string name="details_save_path">مسار الحفظ</string>
+    <string name="details_bytes">المحمل / الإجمالي</string>
+    <string name="details_speed_eta">السرعة / المتبقي</string>
+    <string name="details_threads_retries">الخيوط / المحاولات</string>
+    <string name="details_duration">المدة</string>
+    <string name="details_segments">المقاطع</string>
+    <string name="details_error_output">الخطأ / مخرجات FFmpeg</string>
+    <string name="details_delete_file_checkbox">حذف الملف من التخزين أيضاً</string>
+    <string name="details_refresh_armed">المهمة بانتظار رابط جديد. افتح الرابط المجدد أو شاركه إلى QDM للاستئناف من نفس النقطة.</string>
+    <string name="details_remux_success">تم التحويل والتحقق من الملف بنجاح.</string>
+    <string name="details_remux_failed">فشل التحويل (تم الاحتفاظ بملف .ts الأصلي بأمان).</string>
+    <string name="details_copied">تم النسخ إلى الحافظة</string>
+
+    <!-- Streaming Sheet -->
+    <string name="stream_title">بث للحاسوب</string>
+    <string name="stream_subtitle">افتح هذا العنوان في متصفح الحاسوب عبر نفس شبكة Wi-Fi أو نقطة الاتصال.</string>
+    <string name="stream_url_label">رابط البث</string>
+    <string name="stream_url_qr_label">رمز QR لرابط البث</string>
+    <string name="stream_mode_wifi">راوتر Wi-Fi</string>
+    <string name="stream_mode_hotspot">نقطة اتصال الهاتف</string>
+    <string name="stream_hotspot_ssid">اسم الشبكة (SSID)</string>
+    <string name="stream_hotspot_password">كلمة المرور</string>
+    <string name="stream_wifi_qr_label">رمز QR لنقطة الاتصال</string>
+    <string name="stream_oled_dimmer">شاشة سوداء OLED لتوفير البطارية</string>
+    <string name="stream_oled_hint">انقر مرتين لإيقاظ الشاشة. تحرير تلقائي بعد 10 دقائق خمول.</string>
+    <string name="stream_active_clients">متاح على المنفذ %1$d</string>
+    <string name="stream_error_no_network">اتصل بشبكة Wi-Fi أو فعّل نقطة الاتصال أولاً.</string>
+    <string name="stream_wifi_qr_empty">أدخل اسم الشبكة أولاً لإنشاء رمز QR.</string>
+    <string name="stream_preparing_server">جارٍ تشغيل خادم البث المحلي…</string>
+
+    <!-- Built-In Browser -->
+    <string name="browser_url_hint">ابحث أو أدخل رابطاً…</string>
+    <string name="browser_safe_search">البحث الآمن</string>
+    <string name="browser_ad_block">حظر الإعلانات</string>
+    <string name="browser_sniffed_badge">%1$d وسائط</string>
+    <string name="browser_sniffed_title">الوسائط المكتشفة</string>
+    <string name="browser_no_media">لم يتم اكتشاف وسائط قابلة للتحميل في هذه الصفحة بعد.</string>
+    <string name="browser_blocked_adult">تم الحظر بواسطة فلتر البحث الآمن.</string>
+    <string name="browser_download_this">التقاط</string>
+
+    <!-- Settings -->
+    <string name="settings_section_general">عام</string>
+    <string name="settings_section_engine">محرك التحميل</string>
+    <string name="settings_section_permissions">النظام والاستقرار</string>
+    <string name="settings_section_diagnostics">التشخيص</string>
+    <string name="settings_language">اللغة</string>
+    <string name="lang_system">النظام</string>
+    <string name="lang_english">English</string>
+    <string name="lang_arabic">العربية</string>
+    <string name="settings_simultaneous">التحميلات المتزامنة</string>
+    <string name="settings_threads">الخيوط لكل تحميل</string>
+    <string name="settings_speed_limit">حد السرعة (KB/s، 0 = بلا حد)</string>
+    <string name="settings_min_chunk">الحد الأدنى لحجم الجزء (KB)</string>
+    <string name="settings_max_errors">أقصى عدد للمحاولات</string>
+    <string name="settings_pause_on_error">إيقاف عند تكرار الخطأ</string>
+    <string name="settings_auto_resume">استئناف تلقائي عند عودة الاتصال</string>
+    <string name="settings_user_agent">User-Agent الافتراضي</string>
+    <string name="settings_battery_opt">تعطيل تحسين البطارية</string>
+    <string name="settings_battery_opt_done">تم تعطيل تحسين البطارية</string>
+    <string name="settings_storage_access">الوصول لكل الملفات (Downloads/QDM)</string>
+    <string name="settings_storage_access_done">تم منح صلاحية الوصول الكامل</string>
+    <string name="settings_notifications">السماح بالإشعارات</string>
+    <string name="settings_error_log">سجل الأخطاء والتشخيص</string>
+    <string name="settings_log_exported">تم تصدير السجل إلى %1$s</string>
+    <string name="settings_about">QDM v1.0.0 • arm64-v8a • تثبيت مستقل</string>
+
+    <!-- Notifications -->
+    <string name="notif_channel_downloads">التحميلات النشطة</string>
+    <string name="notif_channel_stream">البث المحلي</string>
+    <string name="notif_downloading_title">جارٍ تحميل %1$d عنصر</string>
+    <string name="notif_stream_title">البث المحلي QDM نشط</string>
+    <string name="notif_stream_body">يعمل على %1$s</string>
+    <string name="notif_download_complete">اكتمل التحميل</string>
+    <string name="notif_download_failed">فشل التحميل</string>
+
+    <!-- Video Player -->
+    <string name="player_live_badge">مباشر</string>
+    <string name="player_screenshot_saved">تم حفظ لقطة الشاشة في Pictures/QDM</string>
+    <string name="player_screenshot_failed">تعذر التقاط الإطار</string>
+    <string name="player_volume_label">الصوت</string>
+    <string name="player_brightness_label">السطوع</string>
+    <string name="player_speed_2x">2.0x</string>
+    <string name="player_locked">الشاشة مقفلة</string>
+    <string name="player_unlocked">تم إلغاء القفل</string>
+    <string name="player_tap_to_unlock">اضغط على القفل للفتح</string>
+    <string name="player_sw_fallback">تم التبديل لفك التشفير البرمجي</string>
+    <string name="player_menu_audio_tracks">المسارات الصوتية</string>
+    <string name="player_menu_subtitles">الترجمة (CC)</string>
+    <string name="player_menu_load_subtitle">تحميل ملف .srt / .vtt</string>
+    <string name="player_menu_subtitle_sync">مزامنة الترجمة</string>
+    <string name="player_menu_sleep_timer">مؤقت النوم</string>
+    <string name="player_menu_volume_boost">تضخيم الصوت</string>
+    <string name="player_menu_burned_in_scale">تحجيم تلقائي للترجمة المدمجة</string>
+    <string name="player_menu_open_external">فتح خارجياً</string>
+    <string name="player_menu_media_info">معلومات الوسائط</string>
+    <string name="player_sleep_off">إيقاف</string>
+    <string name="player_sleep_minutes">%1$d د</string>
+    <string name="player_aspect_fit">ملاءمة</string>
+    <string name="player_aspect_fill">ملء</string>
+    <string name="player_aspect_zoom">تكبير</string>
+    <string name="player_aspect_16_9">16:9</string>
+    <string name="player_rot_auto">تلقائي</string>
+    <string name="player_rot_landscape">أفقي</string>
+    <string name="player_rot_portrait">عمودي</string>
+    <string name="player_no_video">تعذر فتح مصدر الفيديو</string>
+    <string name="player_sub_off">إيقاف</string>
+</resources>

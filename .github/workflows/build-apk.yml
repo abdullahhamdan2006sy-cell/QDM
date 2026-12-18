@@ -1,0 +1,66 @@
+name: Build & Release QDM APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run Unit Tests
+        run: ./gradlew :app:testDebugUnitTest --no-daemon
+
+      - name: Build Debug/Release APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/qdm-upload.jks"
+            export KEYSTORE_PATH="$RUNNER_TEMP/qdm-upload.jks"
+            export STORE_PASSWORD="$KEYSTORE_PASSWORD"
+            export KEY_PASSWORD="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
+            ./gradlew :app:assembleRelease --no-daemon
+            cp app/build/outputs/apk/release/*.apk QDM-v1.0.0.apk
+          else
+            ./gradlew :app:assembleDebug --no-daemon
+            cp app/build/outputs/apk/debug/*.apk QDM-v1.0.0.apk
+          fi
+          ls -lh QDM-v1.0.0.apk
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: QDM-v1.0.0.apk
+          path: QDM-v1.0.0.apk
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: QDM v1.0.0
+          body: |
+            Automated build for **QDM** (`com.qdm.downloadmanager.android`, `arm64-v8a`, `versionCode = 1`).
+            Installs side-by-side next to VDM.
+          files: QDM-v1.0.0.apk
+          fail_on_unmatched_files: true
+          make_latest: true
